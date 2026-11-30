@@ -91,6 +91,21 @@ fixtures = [
 	},
 	{"dt": "Workflow", "filters": [["document_type", "=", "Opportunity"]]},
 	{
+		"dt": "Number Card",
+		"filters": [
+			[
+				"name",
+				"in",
+				[
+					"My Open Tickets",
+					"My Resolved Tickets This Month",
+					"Total Open Tickets",
+					"Total Resolved Tickets This Month",
+				],
+			]
+		],
+	},
+	{
 		"dt": "Workflow State",
 		"filters": [
 			[
@@ -180,80 +195,28 @@ fixtures = [
 				"name",
 				"in",
 				[
-					"Permission Change",
-					"Onboarding",
-					"Receivable",
-					"Offboarding",
-					"Reconfiguration",
-					"Change Request",
-					"Desktop Support",
-					"Support Queue",
 					"Vending Management",
-					"Clients",
-					"Warehouse Management",
 					"IT",
 					"Warehousing",
 					"Deployments",
-					"Warehouse Requests",
 				],
 			]
 		],
+	},
+	{
+		"dt": "Dashboard Chart Source",
+		"filters": [["name", "in", ["Ticket Workload"]]],
+	},
+	{
+		"dt": "Dashboard Chart",
+		"filters": [["name", "in", ["Open Vending Management", "Ticket Workload"]]],
 	},
 	# NOTE: "Workspace Shortcut" is intentionally NOT declared as its own top-level
 	# fixture here. Workspace's own fixture export already embeds its full
 	# "shortcuts" child table via as_dict(), so a separate standalone declaration
 	# would cause every sync_fixtures() call to insert two full copies of every
 	# shortcut (see ivm.patches.dedupe_workspace_shortcuts for the historical fix).
-	{
-		"dt": "Desktop Icon",
-		"filters": [
-			[
-				"name",
-				"in",
-				[
-					"Warehouse Requests",
-					"Vending Management",
-					"Support Queue",
-					"Desktop Support",
-					"Change Request",
-					"Reconfiguration",
-					"Offboarding",
-					"Receivable",
-					"Onboarding",
-					"Permission Change",
-					"IT",
-					"Warehousing",
-					"Deployments",
-				],
-			]
-		],
-	},
-	{
-		"dt": "Workspace Sidebar",
-		"filters": [
-			[
-				"name",
-				"in",
-				[
-					"Change Request",
-					"Clients",
-					"Deployments",
-					"Desktop Support",
-					"IT",
-					"Offboarding",
-					"Onboarding",
-					"Permission Change",
-					"Receivable",
-					"Reconfiguration",
-					"Support Queue",
-					"Vending Management",
-					"Warehouse Management",
-					"Warehouse Requests",
-					"Warehousing",
-				],
-			]
-		],
-	},
+	{"dt": "Sidebar", "filters": [["name", "=", "IT"]]},
 	{"dt": "Print Format", "filters": [["standard", "=", "No"]]},
 	{
 		"dt": "Report",

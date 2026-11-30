@@ -72,3 +72,8 @@ ivm.patches.backfill_customer_icorp_client_ids
 ivm.patches.drop_customer_icorp_client_id_column
 ivm.deployments.patches.drop_project_shipping_address_column
 ivm.patches.disable_legacy_ics_notifications
+ivm.patches.consolidate_it_ticket_sidebar
+ivm.patches.retire_desktop_icon_grid
+ivm.patches.remove_warehouse_management_workspace
+ivm.patches.remove_warehouse_requests_workspace
+ivm.patches.remove_clients_workspace

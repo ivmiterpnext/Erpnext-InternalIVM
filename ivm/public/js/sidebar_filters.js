@@ -18,3 +18,25 @@
 		return _orig_get_route.call(this, item, edit_mode, shell);
 	};
 })();
+
+// __user placeholder support for Workspace Shortcut stats_filter.
+// frappe.utils.process_filter_expression() backs ShortcutWidget's both the click-route
+// filter (via get_filter_from_json, which calls this internally) and the count badge query
+// (frappe/public/js/frappe/widgets/shortcut_widget.js). Substitute __user with the current
+// session user before the original eval runs, mirroring the sidebar_item patch above but for
+// the Workspace page's shortcut widgets instead of the left-nav sidebar.
+// The stored stats_filter already wraps __user in quotes (e.g. "%__user%"), so the
+// substitution is bare (no added quotes) — otherwise new Function() throws.
+(function () {
+	if (!frappe.utils) return;
+	if (frappe.utils._ivm_user_filter_patched) return;
+	frappe.utils._ivm_user_filter_patched = true;
+
+	const _orig_process_filter_expression = frappe.utils.process_filter_expression;
+	frappe.utils.process_filter_expression = function (filter) {
+		if (filter && typeof filter === "string" && filter.includes("__user")) {
+			filter = filter.replace(/__user/g, frappe.session.user);
+		}
+		return _orig_process_filter_expression.call(this, filter);
+	};
+})();
