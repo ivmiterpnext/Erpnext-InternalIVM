@@ -414,6 +414,42 @@ class TestSyncDealCore(FrappeTestCase):
 			with self.assertRaises(ValueError):
 				_sync_deal_core("12345", "Deal-001")
 
+	def test_timestamp_mismatch_from_sync_contacts_propagates_uncaught(self):
+		"""TimestampMismatchError from _sync_contacts escapes _sync_deal_core (not logged/swallowed)."""
+		with _core_mocks() as m, patch(f"{_DH}.frappe.log_error") as mock_log_error:
+			m["sync_contacts"].side_effect = frappe.exceptions.TimestampMismatchError("x")
+			with self.assertRaises(frappe.exceptions.TimestampMismatchError):
+				_sync_deal_core("12345", "Deal-001")
+			mock_log_error.assert_not_called()
+			m["sync_fields"].assert_not_called()
+
+	def test_sync_lock_busy_from_sync_contacts_propagates_uncaught(self):
+		"""SyncLockBusy from _sync_contacts escapes _sync_deal_core (not logged/swallowed)."""
+		with _core_mocks() as m, patch(f"{_DH}.frappe.log_error") as mock_log_error:
+			m["sync_contacts"].side_effect = SyncLockBusy("0-1", "123")
+			with self.assertRaises(SyncLockBusy):
+				_sync_deal_core("12345", "Deal-001")
+			mock_log_error.assert_not_called()
+			m["sync_fields"].assert_not_called()
+
+	def test_timestamp_mismatch_from_sync_organization_propagates_uncaught(self):
+		"""TimestampMismatchError from _sync_organization escapes _sync_deal_core (not logged/swallowed)."""
+		with _core_mocks() as m, patch(f"{_DH}.frappe.log_error") as mock_log_error:
+			m["sync_org"].side_effect = frappe.exceptions.TimestampMismatchError("x")
+			with self.assertRaises(frappe.exceptions.TimestampMismatchError):
+				_sync_deal_core("12345", "Deal-001")
+			mock_log_error.assert_not_called()
+			m["sync_contacts"].assert_not_called()
+
+	def test_sync_lock_busy_from_sync_organization_propagates_uncaught(self):
+		"""SyncLockBusy from _sync_organization escapes _sync_deal_core (not logged/swallowed)."""
+		with _core_mocks() as m, patch(f"{_DH}.frappe.log_error") as mock_log_error:
+			m["sync_org"].side_effect = SyncLockBusy("0-2", "456")
+			with self.assertRaises(SyncLockBusy):
+				_sync_deal_core("12345", "Deal-001")
+			mock_log_error.assert_not_called()
+			m["sync_contacts"].assert_not_called()
+
 	def test_get_deal_company_ids_exception_logged_and_suppressed(self):
 		"""get_deal_company_ids_by_role raises -> logged, None passed to organization sync"""
 		with (
@@ -567,6 +603,63 @@ class TestEnsureDealExists(FrappeTestCase):
 
 class TestEnsureContacts(FrappeTestCase):
 	"""_ensure_contacts function"""
+
+	def setUp(self):
+		super().setUp()
+		# _ensure_contacts commits per contact; a real commit would escape FrappeTestCase's rollback.
+		commit_patcher = patch("frappe.db.commit")
+		commit_patcher.start()
+		self.addCleanup(commit_patcher.stop)
+
+	def test_ensure_contacts_commits_before_and_after_upsert_under_lock(self):
+		"""Per-contact order under the lock: acquire -> commit -> upsert -> commit -> release."""
+		calls: list[str] = []
+		with (
+			patch("ivm.integrations.hubspot.contact_handler.upsert_contact") as mock_upsert,
+			patch("ivm.integrations.hubspot.deal_handler.frappe.get_doc") as mock_get_doc,
+			patch("ivm.integrations.hubspot.deal_handler.save_doc"),
+			patch("ivm.integrations.hubspot.deal_handler.frappe.cache.lock") as mock_lock,
+			patch("frappe.db.commit", side_effect=lambda: calls.append("commit")),
+		):
+			lock_obj = MagicMock()
+			lock_obj.acquire.side_effect = lambda: calls.append("acquire") or True
+			lock_obj.release.side_effect = lambda: calls.append("release")
+			mock_lock.return_value = lock_obj
+			mock_upsert.side_effect = lambda *a, **k: calls.append("upsert") or "Contact-1"
+			mock_doc = MagicMock()
+			mock_doc.doctype = "CRM Deal"
+			mock_doc.name = "Deal-001"
+			mock_doc.get.return_value = []
+			mock_get_doc.return_value = mock_doc
+
+			_ensure_contacts("Deal-001", [("123", {"first_name": "John", "last_name": "Doe"}, {})])
+
+		self.assertEqual(calls, ["acquire", "commit", "upsert", "commit", "release"])
+
+	def test_ensure_contacts_commits_and_releases_when_upsert_logs_error(self):
+		"""Generic upsert error (log-and-continue path): commit still runs and the lock still releases."""
+		with (
+			patch("ivm.integrations.hubspot.contact_handler.upsert_contact") as mock_upsert,
+			patch("ivm.integrations.hubspot.deal_handler.frappe.get_doc") as mock_get_doc,
+			patch("ivm.integrations.hubspot.deal_handler.save_doc"),
+			patch("ivm.integrations.hubspot.deal_handler.frappe.cache.lock") as mock_lock,
+			patch("ivm.integrations.hubspot.deal_handler.frappe.log_error") as mock_log_error,
+			patch("frappe.db.commit") as mock_commit,
+		):
+			mock_upsert.side_effect = ValueError("boom")
+			lock_obj = MagicMock()
+			lock_obj.acquire.return_value = True
+			mock_lock.return_value = lock_obj
+			mock_doc = MagicMock()
+			mock_doc.get.return_value = []
+			mock_get_doc.return_value = mock_doc
+
+			_ensure_contacts("Deal-001", [("123", {"first_name": "John", "last_name": "Doe"}, {})])
+
+		mock_log_error.assert_called_once()
+		# one commit before upsert, one in finally after the error was logged and skipped
+		self.assertEqual(mock_commit.call_count, 2)
+		lock_obj.release.assert_called_once()
 
 	def test_multiple_contacts_upserted_first_marked_primary(self):
 		"""Multiple contacts upserted, first contact marked is_primary_contact=1"""

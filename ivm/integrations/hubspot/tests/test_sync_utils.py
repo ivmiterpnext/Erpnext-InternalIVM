@@ -37,7 +37,10 @@ class TestRetryViaReenqueue(FrappeTestCase):
 		def stub_func(value: int, attempt: int = 0) -> int:
 			return value * 2
 
-		with patch("ivm.integrations.hubspot.sync_utils.enqueue_sync") as mock_enqueue:
+		with (
+			patch("ivm.integrations.hubspot.sync_utils.enqueue_sync") as mock_enqueue,
+			patch("ivm.integrations.hubspot.sync_utils.frappe.db.commit"),
+		):
 			result = stub_func(value=5)
 			self.assertEqual(result, 10)
 			mock_enqueue.assert_not_called()
@@ -187,7 +190,10 @@ class TestRetryViaReenqueueLock(FrappeTestCase):
 		def stub_func(deal_id: str, attempt: int = 0) -> str:
 			return "success"
 
-		with patch("ivm.integrations.hubspot.sync_utils.frappe.cache") as mock_cache:
+		with (
+			patch("ivm.integrations.hubspot.sync_utils.frappe.cache") as mock_cache,
+			patch("ivm.integrations.hubspot.sync_utils.frappe.db.commit"),
+		):
 			mock_lock = MagicMock()
 			mock_lock.acquire.return_value = True
 			mock_cache.lock.return_value = mock_lock
@@ -196,6 +202,54 @@ class TestRetryViaReenqueueLock(FrappeTestCase):
 			result = stub_func(deal_id="123")
 			self.assertEqual(result, "success")
 			mock_lock.release.assert_called_once()
+
+	def test_commits_before_lock_release_on_success(self):
+		"""On success, frappe.db.commit() runs before lock.release() (ordering via shared call log)."""
+
+		@retry_via_reenqueue(object_type_id="0-3", id_kwarg="deal_id")
+		def stub_func(deal_id: str, attempt: int = 0) -> str:
+			return "success"
+
+		call_log: list[str] = []
+		with patch("ivm.integrations.hubspot.sync_utils.frappe.cache") as mock_cache:
+			mock_lock = MagicMock()
+			mock_lock.acquire.return_value = True
+			mock_lock.release.side_effect = lambda: call_log.append("release")
+			mock_cache.lock.return_value = mock_lock
+			mock_cache.make_key.return_value = "test_key"
+
+			with patch(
+				"ivm.integrations.hubspot.sync_utils.frappe.db.commit",
+				side_effect=lambda: call_log.append("commit"),
+			):
+				result = stub_func(deal_id="123")
+
+		self.assertEqual(result, "success")
+		self.assertEqual(call_log, ["commit", "release"])
+
+	def test_no_commit_on_retryable_exception(self):
+		"""A retryable exception skips the commit; only the re-enqueue path runs."""
+
+		@retry_via_reenqueue(object_type_id="0-3", id_kwarg="deal_id")
+		def stub_func(deal_id: str, attempt: int = 0) -> None:
+			raise SyncLockBusy("0-3", deal_id)
+
+		with patch("ivm.integrations.hubspot.sync_utils.frappe.cache") as mock_cache:
+			mock_lock = MagicMock()
+			mock_lock.acquire.return_value = True
+			mock_cache.lock.return_value = mock_lock
+			mock_cache.make_key.return_value = "test_key"
+
+			with (
+				patch("ivm.integrations.hubspot.sync_utils.frappe.db.commit") as mock_commit,
+				patch("ivm.integrations.hubspot.sync_utils.enqueue_sync") as mock_enqueue,
+				patch("ivm.integrations.hubspot.sync_utils.time.sleep"),
+			):
+				result = stub_func(deal_id="123")
+
+		self.assertIsNone(result)
+		mock_commit.assert_not_called()
+		mock_enqueue.assert_called_once()
 
 	def test_lock_released_after_exception(self):
 		"""Lock is released even when function raises a non-retryable exception."""
@@ -556,36 +610,8 @@ class TestSaveDoc(FrappeTestCase):
 			save_doc(doc)
 			doc.save.assert_called_once_with(ignore_permissions=True)
 
-	def test_timestamp_mismatch_on_first_attempt_retries(self):
-		"""TimestampMismatchError on first attempt, success on second -> doc reloaded and retried."""
-		doc = MagicMock()
-		doc.doctype = "Deal"
-		doc.name = "DEAL-001"
-		doc.save.side_effect = [frappe.exceptions.TimestampMismatchError(), None]
-
-		with patch("ivm.integrations.hubspot.sync_utils.frappe.logger"):
-			save_doc(doc)
-			self.assertEqual(doc.save.call_count, 2)
-			doc.reload.assert_called_once()
-
-	def test_timestamp_mismatch_with_mutate_callback(self):
-		"""mutate callback is called on reload before retry."""
-		doc = MagicMock()
-		doc.doctype = "Deal"
-		doc.name = "DEAL-001"
-		doc.save.side_effect = [frappe.exceptions.TimestampMismatchError(), None]
-		mutate_called = []
-
-		def mutate_fn(d):
-			mutate_called.append(d)
-
-		with patch("ivm.integrations.hubspot.sync_utils.frappe.logger"):
-			save_doc(doc, mutate=mutate_fn)
-			self.assertEqual(len(mutate_called), 1)
-			self.assertEqual(mutate_called[0], doc)
-
-	def test_timestamp_mismatch_exceeds_max_retries(self):
-		"""TimestampMismatchError on all attempts -> raises after max_retries."""
+	def test_timestamp_mismatch_propagates_immediately(self):
+		"""TimestampMismatchError is not retried in-place: it propagates on the first save, no reload."""
 		doc = MagicMock()
 		doc.doctype = "Deal"
 		doc.name = "DEAL-001"
@@ -593,8 +619,9 @@ class TestSaveDoc(FrappeTestCase):
 
 		with patch("ivm.integrations.hubspot.sync_utils.frappe.logger"):
 			with self.assertRaises(frappe.exceptions.TimestampMismatchError):
-				save_doc(doc, max_retries=2)
-			self.assertEqual(doc.save.call_count, 3)  # initial + 2 retries
+				save_doc(doc)
+		self.assertEqual(doc.save.call_count, 1)
+		doc.reload.assert_not_called()
 
 	def test_ignore_links_flag_set(self):
 		"""ignore_links flag is set on doc."""

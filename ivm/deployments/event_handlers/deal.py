@@ -5,6 +5,7 @@ Event handlers for CRM Deal documents.
 import frappe
 from frappe.model.document import Document
 
+from ivm.deployments.services import notify_won_without_locations
 from ivm.deployments.services.provision_project_from_deal import create_projects_from_deal
 from ivm.integrations.hubspot.customer_resolution import (
 	apply_deal_customer,
@@ -25,13 +26,10 @@ def on_update(doc: Document, method: str | None = None) -> None:
 		return
 
 	if not frappe.db.exists("Deployment Location", {"crm_deal": doc.name}):
-		frappe.log_error(
-			title=f"CRM Deal {doc.name} marked Won with no Deployment Locations",
-			message=(
-				f"Deal '{doc.name}' was marked Won but has no Deployment Locations linked. "
-				"Customer resolution and field sync proceeded; no deployments were created."
-			),
+		frappe.logger("ivm.deployments").warning(
+			f"Deal '{doc.name}' marked Won with no Deployment Locations linked"
 		)
+		notify_won_without_locations.send_notification(doc.name)
 		frappe.msgprint(
 			"This deal has no Deployment Locations linked — no deployments were created. "
 			"Link a Deployment Location to generate deployments.",

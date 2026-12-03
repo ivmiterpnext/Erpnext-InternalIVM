@@ -135,7 +135,7 @@ def upsert_contact(
 			_set_hubspot_id(doc, hubspot_contact_id)
 
 		_apply_mutations(contact_doc)
-		save_doc(contact_doc, "contact", mutate=_apply_mutations)
+		save_doc(contact_doc, "contact")
 	else:
 		contact_doc = frappe.new_doc("Contact")
 		contact_doc.first_name = first_name or email
@@ -191,7 +191,7 @@ def upsert_contact(
 				_set_hubspot_id(doc, hubspot_contact_id)
 
 			_apply_mutations(contact_doc)
-			save_doc(contact_doc, "contact", mutate=_apply_mutations)
+			save_doc(contact_doc, "contact")
 		except frappe.QueryDeadlockError as e:
 			frappe.db.rollback()
 			frappe.logger("hubspot").warning(

@@ -151,6 +151,15 @@ def retry_via_reenqueue(
 	The decorated function's own body must let any exception in
 	*exceptions* propagate (i.e. not swallow it in its own except-Exception
 	block) for this to work.
+
+	Commit-before-release invariant: on the success path the wrapper calls
+	``frappe.db.commit()`` after the wrapped function returns and BEFORE the
+	per-record lock is released. Without this, the lock would be released while
+	the DB transaction is still open, so a second job could acquire the lock and
+	read a pre-commit snapshot. The release sits in a ``finally`` so it still runs
+	if the commit raises. On the retryable-exception path there is deliberately
+	no commit: the lock is already released by the inner ``finally``, and the
+	re-enqueue is the only follow-up.
 	"""
 	if bool(object_type_id) == bool(type_kwarg):
 		raise ValueError("retry_via_reenqueue requires exactly one of object_type_id or type_kwarg")
@@ -173,7 +182,9 @@ def retry_via_reenqueue(
 				if not lock.acquire():
 					raise SyncLockBusy(resolved_type_id, resolved_object_id)
 				try:
-					return func(*args, **kwargs)
+					result = func(*args, **kwargs)
+					frappe.db.commit()
+					return result
 				finally:
 					try:
 						lock.release()
@@ -286,37 +297,22 @@ def apply_field_map(
 		doc.set(frappe_field, value)
 
 
-def save_doc(
-	doc: Any,
-	label: str = "hubspot",
-	mutate: Callable[[Any], None] | None = None,
-	max_retries: int = 3,
-) -> None:
+def save_doc(doc: Any, label: str = "hubspot") -> None:
 	"""Save a Frappe doc with ignore_permissions, skip link validation, and log the result.
 
-	On ``TimestampMismatchError`` (concurrent modification), reloads the
-	doc and retries up to *max_retries* times. If *mutate* is provided,
-	it is called with the freshly-reloaded doc after each reload to
-	re-apply any field changes that were made before the failed save
-	(since ``reload()`` discards in-memory mutations).
+	``TimestampMismatchError`` (concurrent modification) is NOT caught here; it
+	propagates immediately. Retries happen only at the job level: the decorated
+	sync entry point (``retry_via_reenqueue``) re-enqueues the whole job, which
+	then runs in a fresh transaction against freshly-read data.
+
+	An in-place retry (``doc.reload()`` then save again) cannot work: ``reload()``
+	is a plain SELECT, and under MariaDB REPEATABLE READ it keeps returning the
+	transaction's original snapshot. It never sees the newer committed row that
+	caused the mismatch, so every in-place retry fails identically (same class of
+	bug as commit 182c879). Only a new transaction can see the newer commit.
 	"""
 	doc.flags.ignore_links = True
-	attempt = 0
-	while True:
-		try:
-			doc.save(ignore_permissions=True)
-			break
-		except frappe.exceptions.TimestampMismatchError:
-			attempt += 1
-			if attempt > max_retries:
-				raise
-			frappe.logger(_LOG).warning(
-				f"{doc.doctype} {doc.name} modified concurrently — "
-				f"reloading and retrying save (attempt {attempt}/{max_retries})"
-			)
-			doc.reload()
-			if mutate:
-				mutate(doc)
+	doc.save(ignore_permissions=True)
 
 	frappe.logger(_LOG).info(f"Synced {label} fields on {doc.doctype} {doc.name}")
 

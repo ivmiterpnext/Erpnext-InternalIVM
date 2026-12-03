@@ -9,6 +9,7 @@ from erpnext.tests.utils import ERPNextTestSuite
 _RESOLVE = "ivm.deployments.event_handlers.deal.resolve_deal_customer"
 _APPLY = "ivm.deployments.event_handlers.deal.apply_deal_customer"
 _PROJECTS = "ivm.deployments.event_handlers.deal.create_projects_from_deal"
+_NOTIFY = "ivm.deployments.services.notify_won_without_locations.send_notification"
 
 
 def _ensure_deal_status(status):
@@ -112,31 +113,55 @@ class TestDealOnUpdate(ERPNextTestSuite):
 	def test_won_without_deployment_location_does_not_raise_and_persists(self):
 		_ensure_deal_status("Won")
 		deal = _make_deal(deal_type="New Business")
-		error_logs_before = frappe.db.count("Error Log")
 
-		with _mock_deal_services() as mocks:
+		with _mock_deal_services() as mocks, patch(_NOTIFY) as mock_notify:
 			deal.status = "Won"
-			with patch("frappe.msgprint") as mock_msg:
+			with (
+				patch("frappe.msgprint") as mock_msg,
+				patch("frappe.log_error") as mock_log_error,
+			):
 				deal.save(ignore_permissions=True)
 
-			# (1) no raise (reaching here proves it), (4) project creation still invoked, creates nothing
+			# no raise (reaching here proves it); project creation still invoked, creates nothing
 			mocks["projects"].assert_called_once_with(deal.name)
 			matching = [
 				c for c in mock_msg.call_args_list if c.kwargs.get("title") == "No Deployment Locations"
 			]
 			self.assertTrue(matching)
+			# the bell-icon notification replaces the Error Log entry for this case
+			mock_notify.assert_called_once_with(deal.name)
+			no_location_logs = [
+				c
+				for c in mock_log_error.call_args_list
+				if "no Deployment Locations" in c.kwargs.get("title", "")
+			]
+			self.assertEqual(no_location_logs, [])
 
-		# (2) the status change is persisted, not rolled back
+		# the status change is persisted, not rolled back
 		self.assertEqual(frappe.db.get_value("CRM Deal", deal.name, "status"), "Won")
-		# (3) an Error Log entry was created
-		self.assertGreater(frappe.db.count("Error Log"), error_logs_before)
-		self.assertTrue(
-			frappe.get_all(
-				"Error Log",
-				filters={"method": ["like", f"%{deal.name}%"]},
-				limit=1,
-			)
-		)
+
+	def test_won_with_deployment_location_does_not_notify(self):
+		_ensure_deal_status("Won")
+		deal = _make_deal(deal_type="New Business")
+		_make_location(deal.name)
+
+		with _mock_deal_services(), patch(_NOTIFY) as mock_notify:
+			deal.status = "Won"
+			deal.save(ignore_permissions=True)
+
+		mock_notify.assert_not_called()
+
+	def test_resaving_already_won_deal_without_location_does_not_notify(self):
+		_ensure_deal_status("Won")
+		deal = _make_deal(deal_type="New Business")
+		frappe.db.set_value("CRM Deal", deal.name, "status", "Won")
+		deal.reload()
+
+		with _mock_deal_services(), patch(_NOTIFY) as mock_notify:
+			deal.custom_hubspot_deal_name = "Re-saved"
+			deal.save(ignore_permissions=True)
+
+		mock_notify.assert_not_called()
 
 	def test_resolved_customer_applied_on_won_new_business(self):
 		_ensure_deal_status("Won")

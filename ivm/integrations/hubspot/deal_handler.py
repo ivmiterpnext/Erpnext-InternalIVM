@@ -226,7 +226,12 @@ def _sync_deal_core(hubspot_deal_id: int | str, crm_deal_name: str) -> None:
 
 	try:
 		_sync_organization(hubspot_deal_id, crm_deal_name, primary_company_id)
-	except (ConcurrentCreateConflict, api.HubSpotRateLimitExhausted):
+	except (
+		ConcurrentCreateConflict,
+		api.HubSpotRateLimitExhausted,
+		frappe.exceptions.TimestampMismatchError,
+		SyncLockBusy,
+	):
 		raise
 	except Exception:
 		frappe.log_error(
@@ -236,7 +241,12 @@ def _sync_deal_core(hubspot_deal_id: int | str, crm_deal_name: str) -> None:
 
 	try:
 		_sync_contacts(hubspot_deal_id, crm_deal_name)
-	except (ConcurrentCreateConflict, api.HubSpotRateLimitExhausted):
+	except (
+		ConcurrentCreateConflict,
+		api.HubSpotRateLimitExhausted,
+		frappe.exceptions.TimestampMismatchError,
+		SyncLockBusy,
+	):
 		raise
 	except Exception:
 		frappe.log_error(
@@ -375,6 +385,16 @@ def _ensure_contacts(crm_deal_name: str, contacts: list[tuple[str, dict[str, Any
 	Acquires a per-contact lock before each upsert to prevent races with
 	direct contact webhooks (which also sync the same Contact via sync_contact).
 
+	Per-contact sequence (all inside the per-contact lock):
+	acquire lock -> commit (ends the stale REPEATABLE READ snapshot, so the
+	upcoming read/write sees the latest committed data) -> upsert_contact ->
+	commit (makes this contact's write visible) -> release lock.
+	The commits are what make the lock meaningful: a Redis lock released while
+	the DB transaction is still open does not serialize writers, because a second
+	job can acquire the lock and read a snapshot that predates the first job's
+	uncommitted write. The second commit and the release are in a try/finally so
+	the lock is always released, even if the commit raises.
+
 	Exception handling: ConcurrentCreateConflict, HubSpotRateLimitExhausted,
 	TimestampMismatchError and SyncLockBusy are re-raised, and so is a failure to
 	acquire a contact's lock (SyncLockBusy is raised instead of skipping the contact).
@@ -404,6 +424,7 @@ def _ensure_contacts(crm_deal_name: str, contacts: list[tuple[str, dict[str, Any
 			# happens before the try/finally below on purpose.
 			raise SyncLockBusy(CONTACT_TYPE_ID, contact_id)
 
+		frappe.db.commit()  # clear stale snapshot before reading/writing under the lock
 		try:
 			try:
 				contact_name = upsert_contact(
@@ -429,9 +450,12 @@ def _ensure_contacts(crm_deal_name: str, contacts: list[tuple[str, dict[str, Any
 			resolved.append((contact_name, 1 if idx == 0 else 0))
 		finally:
 			try:
-				lock.release()
-			except Exception:
-				pass
+				frappe.db.commit()  # make this contact's write visible before releasing
+			finally:
+				try:
+					lock.release()
+				except Exception:
+					pass
 
 	if not resolved:
 		return
@@ -449,4 +473,4 @@ def _ensure_contacts(crm_deal_name: str, contacts: list[tuple[str, dict[str, Any
 
 	deal = frappe.get_doc("CRM Deal", crm_deal_name)
 	_apply_contacts(deal)
-	save_doc(deal, "deal", mutate=_apply_contacts)
+	save_doc(deal, "deal")
