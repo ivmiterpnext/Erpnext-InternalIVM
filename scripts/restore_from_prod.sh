@@ -17,6 +17,25 @@ SITE_CONFIG="$BENCH_DIR/sites/$SITE/site_config.json"
 DB_ROOT_USER="root"
 DB_ROOT_PASSWORD="root_dev_local"
 
+# Resolve the bench executable explicitly rather than relying on PATH.
+# Non-interactive/non-login shells (cron, CI, agent tool invocations) often
+# don't source the same shell rc files an interactive terminal does, so
+# `bench` can be missing from PATH even when it works fine when you type it
+# yourself. Under `set -e`, a plain `bench` call failing with "command not
+# found" inside a `VAR=$(...)` assignment aborts the script silently with no
+# error text — exactly what happened here (died right after "Fetching
+# Frappe Cloud credentials..." with zero output). Resolving explicitly turns
+# that into a clear, actionable error instead.
+if command -v bench &> /dev/null; then
+    BENCH_CMD="bench"
+elif [ -x "$HOME/.local/bin/bench" ]; then
+    BENCH_CMD="$HOME/.local/bin/bench"
+else
+    echo "Error: 'bench' not found on PATH or at \$HOME/.local/bin/bench." >&2
+    echo "Locate it manually (e.g. 'pip show frappe-bench' or 'find / -name bench -type f -not -path \"*/node_modules/*\"') and either add its directory to PATH or update BENCH_CMD in this script." >&2
+    exit 1
+fi
+
 # Determine mode: manual (file path given) or automated (fetch from API)
 BACKUP_FILE=""
 MANUAL_MODE=false
@@ -46,7 +65,7 @@ if [ "$MANUAL_MODE" = false ]; then
     fi
     
     echo "Fetching Frappe Cloud credentials from Azure Key Vault..."
-    FC_CREDS_JSON=$(cd "$BENCH_DIR" && bench --site "$SITE" execute \
+    FC_CREDS_JSON=$(cd "$BENCH_DIR" && "$BENCH_CMD" --site "$SITE" execute \
       "ivm.integrations.keyvault.get_secrets" \
       --kwargs "{'names': ['FrappeCloud-ApiKey', 'FrappeCloud-ApiSecret']}" 2>&1)
 
@@ -168,7 +187,7 @@ cp "$SITE_CONFIG" "$BACKUP_DIR/site_config.json.bak"
 # Run restore
 echo "Restoring database from: $BACKUP_FILE"
 cd "$BENCH_DIR"
-if ! bench --site "$SITE" restore --db-root-username "$DB_ROOT_USER" --db-root-password "$DB_ROOT_PASSWORD" "$BACKUP_FILE"; then
+if ! "$BENCH_CMD" --site "$SITE" restore --db-root-username "$DB_ROOT_USER" --db-root-password "$DB_ROOT_PASSWORD" "$BACKUP_FILE"; then
     echo "Error: bench restore failed"
     exit 1
 fi
@@ -177,57 +196,74 @@ fi
 echo "Restoring site_config.json (preserving dev credentials)..."
 cp "$BACKUP_DIR/site_config.json.bak" "$SITE_CONFIG"
 
+# ============================================================================
+# SAFETY: Disable live email sync/send on dev — prod's DB dump re-enables
+# these flags on every restore; re-disable them here so dev never polls or
+# sends through real company mailboxes.
+#
+# Deliberately placed here — right after the DB import and before
+# set-admin-password/migrate — rather than at the very end of the script.
+# `bench migrate` runs background jobs and dev.local's own bench
+# worker/scheduler processes are typically already running against the
+# freshly-restored (real prod) data at this point, so there is a live
+# window where a scheduled job could poll/send through real company
+# mailboxes if these settings aren't applied immediately. Confirmed in
+# practice on 2026-12-02: `migrate` failed (transient QueueOverloaded), and
+# because this block used to run after migrate, the email accounts stayed
+# live and had to be disabled by hand mid-incident. `migrate` and
+# `set-admin-password` do not depend on these settings being applied first,
+# so moving this earlier has no downside.
+#
+# mute_emails also already survives future restores via the
+# site_config.json preserve step above, but pinned here too for redundancy
+# (and because it must happen after that cp, not before — set-config writes
+# directly to site_config.json, which the preserve step would otherwise
+# clobber if this ran first).
+# ============================================================================
+
+echo ""
+echo "Re-applying dev email safety settings..."
+
+"$BENCH_CMD" --site "$SITE" set-config mute_emails 1
+
+if ! "$BENCH_CMD" --site "$SITE" execute "frappe.db.set_value('Email Account', ['Accounts Receivables', 'ICS Support', 'IT Support', 'IVM Support', 'Vending Management'], {'enable_incoming': 0})"; then
+    echo "Warning: Failed to disable incoming mail sync on dev (non-fatal)"
+fi
+
+if ! "$BENCH_CMD" --site "$SITE" execute "frappe.db.set_value('Email Account', ['Accounts Receivables', 'ICS Support', 'IVM Support', 'Vending Management'], {'enable_outgoing': 0})"; then
+    echo "Warning: Failed to disable outgoing mail on dev O365 accounts (non-fatal)"
+fi
+
 # Reset admin password
 echo "Resetting admin password..."
-if ! bench --site "$SITE" set-admin-password admin; then
+if ! "$BENCH_CMD" --site "$SITE" set-admin-password admin; then
     echo "Error: Failed to set admin password"
     exit 1
 fi
 
 # Run migrations
 echo "Running migrations..."
-if ! bench --site "$SITE" migrate; then
+if ! "$BENCH_CMD" --site "$SITE" migrate; then
     echo "Error: Migration failed"
     exit 1
-fi
-
-# ============================================================================
-# SAFETY: Disable live email sync/send on dev — prod's DB dump re-enables
-# these flags on every restore; re-disable them here so dev never polls or
-# sends through real company mailboxes. mute_emails itself already survives
-# restores via the site_config.json preserve step above, but pinned here too
-# for redundancy.
-# ============================================================================
-
-echo ""
-echo "Re-applying dev email safety settings..."
-
-bench --site "$SITE" set-config mute_emails 1
-
-if ! bench --site "$SITE" execute "frappe.db.set_value('Email Account', ['Accounts Receivables', 'ICS Support', 'IT Support', 'IVM Support', 'Vending Management'], {'enable_incoming': 0})"; then
-    echo "Warning: Failed to disable incoming mail sync on dev (non-fatal)"
-fi
-
-if ! bench --site "$SITE" execute "frappe.db.set_value('Email Account', ['Accounts Receivables', 'ICS Support', 'IVM Support', 'Vending Management'], {'enable_outgoing': 0})"; then
-    echo "Warning: Failed to disable outgoing mail on dev O365 accounts (non-fatal)"
 fi
 
 # Rebuild frontend assets — migrate does not do this, and stale asset
 # manifests (e.g. for the CRM Vue SPA) cause blank screens after a restore.
 echo "Rebuilding frontend assets..."
-if ! bench build; then
+if ! "$BENCH_CMD" build; then
     echo "Error: Asset build failed"
     exit 1
 fi
 
 # Clear caches
 echo "Clearing caches..."
-if ! bench --site "$SITE" clear-cache; then
+if ! "$BENCH_CMD" --site "$SITE" clear-cache; then
     echo "Error: Failed to clear cache"
     exit 1
 fi
 
-if ! bench --site "$SITE" clear-website-cache; then
+if ! "$BENCH_CMD" --site "$SITE" clear-website-cache; then
     echo "Error: Failed to clear website cache"
     exit 1
 fi
@@ -247,9 +283,9 @@ fi
 echo ""
 echo "=== Sanity Check: Row Counts ==="
 
-DEAL_COUNT=$(bench --site "$SITE" execute "frappe.db.count('CRM Deal')" 2>/dev/null || echo "?")
-CONTACT_COUNT=$(bench --site "$SITE" execute "frappe.db.count('Contact')" 2>/dev/null || echo "?")
-ITEM_COUNT=$(bench --site "$SITE" execute "frappe.db.count('Item')" 2>/dev/null || echo "?")
+DEAL_COUNT=$("$BENCH_CMD" --site "$SITE" execute "frappe.db.count('CRM Deal')" 2>/dev/null || echo "?")
+CONTACT_COUNT=$("$BENCH_CMD" --site "$SITE" execute "frappe.db.count('Contact')" 2>/dev/null || echo "?")
+ITEM_COUNT=$("$BENCH_CMD" --site "$SITE" execute "frappe.db.count('Item')" 2>/dev/null || echo "?")
 
 echo "CRM Deal records: $DEAL_COUNT"
 echo "Contact records: $CONTACT_COUNT"
