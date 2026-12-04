@@ -329,6 +329,47 @@ class TestSubmitPickList(ERPNextTestSuite):
 			submit_pick_list(name)
 
 
+class TestSubmitPickListMaterialIssue(ERPNextTestSuite):
+	"""submit_pick_list(purpose="Material Issue")"""
+
+	def test_succeeds_without_target_warehouse(self):
+		item = make_item()
+		_seed_stock(item.name)
+		name = create_pick_list(COMPANY)
+		add_item_to_pick_list(name, item.name, WAREHOUSE, 5)
+		result = submit_pick_list(name, purpose="Material Issue")
+		self.assertTrue(result["stock_entry"])
+
+	def test_stock_entry_is_material_issue(self):
+		item = make_item()
+		_seed_stock(item.name)
+		name = create_pick_list(COMPANY)
+		add_item_to_pick_list(name, item.name, WAREHOUSE, 5)
+		result = submit_pick_list(name, purpose="Material Issue")
+		se = frappe.get_doc("Stock Entry", result["stock_entry"])
+		self.assertEqual(se.stock_entry_type, "Material Issue")
+		self.assertEqual(se.purpose, "Material Issue")
+
+	def test_stock_entry_items_have_no_target_warehouse(self):
+		item = make_item()
+		_seed_stock(item.name)
+		name = create_pick_list(COMPANY)
+		add_item_to_pick_list(name, item.name, WAREHOUSE, 5)
+		result = submit_pick_list(name, purpose="Material Issue")
+		se = frappe.get_doc("Stock Entry", result["stock_entry"])
+		self.assertTrue(se.items)
+		for row in se.items:
+			self.assertFalse(row.t_warehouse)
+
+	def test_explicit_material_transfer_purpose_still_requires_target(self):
+		item = make_item()
+		_seed_stock(item.name)
+		name = create_pick_list(COMPANY)
+		add_item_to_pick_list(name, item.name, WAREHOUSE, 5)
+		with self.assertRaises(frappe.ValidationError):
+			submit_pick_list(name, purpose="Material Transfer")
+
+
 class TestGetPickListCostRows(ERPNextTestSuite):
 	"""get_pick_list_cost_rows"""
 

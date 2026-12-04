@@ -49,3 +49,22 @@ def get_stock_entry_items_from_warehouse_request(warehouse_request):
 			}
 
 	return list(items_dict.values())
+
+
+def _submit_linked_material_issue_stock_entry(warehouse_request):
+	"""
+	Submit the draft Material Issue Stock Entry linked to a Technician Supply
+	request's Pick List, if one exists and is still in draft. No-op if none exists
+	or it's already submitted -- called from WarehouseRequest.on_update() when a
+	Technician Supply request transitions to Closed.
+	"""
+	stock_entry_name = frappe.db.get_value(
+		"Stock Entry",
+		{"custom_warehouse_request": warehouse_request, "docstatus": 0},
+		"name",
+	)
+	if not stock_entry_name:
+		return
+
+	stock_entry = frappe.get_doc("Stock Entry", stock_entry_name)
+	stock_entry.submit()

@@ -145,6 +145,27 @@ class TestValidateCustomWarehouseRequestType(ERPNextTestSuite):
 		self.assertTrue(se.name)
 
 
+class TestValidateTechnicianSupplyType(ERPNextTestSuite):
+	"""validate(): Technician Supply Warehouse Requests must be Material Issue"""
+
+	def test_throws_when_type_is_not_material_issue(self):
+		item = make_item()
+		_seed_stock(item.name)
+		wr = _make_warehouse_request(request_reason="Technician Supply")
+
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			_make_stock_entry(item.name, 5, stock_entry_type="Material Transfer", wr_name=wr.name)
+		self.assertIn("Material Issue", str(ctx.exception))
+
+	def test_passes_when_type_is_material_issue(self):
+		item = make_item()
+		_seed_stock(item.name)
+		wr = _make_warehouse_request(request_reason="Technician Supply")
+
+		se = _make_stock_entry(item.name, 5, stock_entry_type="Material Issue", wr_name=wr.name)
+		self.assertTrue(se.name)
+
+
 class TestAfterInsert(ERPNextTestSuite):
 	@patch("ivm.warehouse.event_handlers.stock_entry.enqueue_create_notification")
 	def test_wrong_stock_entry_type_blocked_by_validate(self, mock_enqueue):

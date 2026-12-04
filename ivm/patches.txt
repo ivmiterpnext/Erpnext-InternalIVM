@@ -77,3 +77,4 @@ ivm.patches.retire_desktop_icon_grid
 ivm.patches.remove_warehouse_management_workspace
 ivm.patches.remove_warehouse_requests_workspace
 ivm.patches.remove_clients_workspace
+ivm.warehouse.patches.backfill_wr_customer_from_account

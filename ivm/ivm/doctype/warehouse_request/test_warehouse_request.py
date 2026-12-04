@@ -12,7 +12,7 @@ from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.tests.utils import ERPNextTestSuite
 
-from ivm.warehouse.services.pick_list import add_item_to_pick_list, create_pick_list
+from ivm.warehouse.services.pick_list import add_item_to_pick_list, create_pick_list, submit_pick_list
 
 COMPANY = "_Test Company"
 WAREHOUSE = "_Test Warehouse - _TC"
@@ -106,6 +106,22 @@ def _make_shipping_wr_with_material_transfer(submit_stock_entry=True):
 	else:
 		se.save(ignore_permissions=True)
 	return wr, se
+
+
+def _make_technician_supply_wr_with_material_issue(submit_stock_entry=False):
+	"""Technician Supply WR whose Pick List is submitted as a Material Issue via
+	submit_pick_list, which links the resulting Stock Entry to the WR through
+	custom_warehouse_request (feeds _validate_technician_supply_closed_status)."""
+	item = make_item()
+	_seed_stock(item.name)
+	pl_name = create_pick_list(COMPANY)
+	add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+	wr = _make_warehouse_request(request_reason="Technician Supply", pick_list=pl_name)
+	result = submit_pick_list(pl_name, purpose="Material Issue")
+	se = frappe.get_doc("Stock Entry", result["stock_entry"])
+	if submit_stock_entry:
+		se.submit()
+	return wr, se, pl_name
 
 
 class TestValidateRfidSettings(ERPNextTestSuite):
@@ -310,3 +326,48 @@ class TestOnUpdateAutoCreateDeliveryNote(ERPNextTestSuite):
 		with patch(_DN_PATCH_TARGET) as mock_create:
 			_make_warehouse_request(request_reason="Build Machine", status="Closed")
 			mock_create.assert_not_called()
+
+
+class TestValidateTechnicianSupplyClosedStatus(ERPNextTestSuite):
+	"""validate: _validate_technician_supply_closed_status"""
+
+	def setUp(self):
+		super().setUp()
+		_set_default_company()
+
+	def test_closed_without_pick_list_throws(self):
+		wr = _make_warehouse_request(request_reason="Technician Supply", status="New")
+		wr.status = "Closed"
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			wr.save(ignore_permissions=True)
+		self.assertIn("without a Pick List", str(ctx.exception))
+
+	def test_closed_no_stock_entry_throws(self):
+		pl_name = create_pick_list(COMPANY)
+		wr = _make_warehouse_request(request_reason="Technician Supply", pick_list=pl_name, status="New")
+		wr.status = "Closed"
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			wr.save(ignore_permissions=True)
+		self.assertIn("no Stock Entry", str(ctx.exception))
+
+	def test_closed_draft_material_issue_submits_stock_entry(self):
+		wr, se, _pl_name = _make_technician_supply_wr_with_material_issue(submit_stock_entry=False)
+		self.assertEqual(se.docstatus, 0)
+		wr.reload()
+		wr.status = "Closed"
+		wr.save(ignore_permissions=True)
+		self.assertEqual(wr.status, "Closed")
+		se.reload()
+		self.assertEqual(se.docstatus, 1)
+
+	def test_closed_wrong_stock_entry_type_throws(self):
+		"""A Stock Entry linked to a Technician Supply WR that isn't a Material Issue
+		must block Closed. Type is flipped via direct db write (bypassing the Stock
+		Entry validate hook), same pattern as the Shipping Request wrong-type test."""
+		wr, se, _pl_name = _make_technician_supply_wr_with_material_issue(submit_stock_entry=False)
+		frappe.db.set_value("Stock Entry", se.name, "stock_entry_type", "Material Transfer")
+		wr.reload()
+		wr.status = "Closed"
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			wr.save(ignore_permissions=True)
+		self.assertIn("Material Issue", str(ctx.exception))

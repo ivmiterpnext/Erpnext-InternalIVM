@@ -10,6 +10,7 @@ class WarehouseRequest(Document):
 		self._validate_non_inventory_shipment()
 		self._validate_crated_status()
 		self._validate_closed_status()
+		self._validate_technician_supply_closed_status()
 
 	def _validate_rfid_settings(self):
 		if len(self.rfid_settings or []) > MAX_RFID_SETTINGS_ROWS:
@@ -96,6 +97,38 @@ class WarehouseRequest(Document):
 				f'is a "{stock_entry.stock_entry_type}", not a "Material Transfer".'
 			)
 
+	def _validate_technician_supply_closed_status(self):
+		if self.status != "Closed":
+			return
+		if self.request_reason != "Technician Supply":
+			return
+
+		if not self.pick_list:
+			frappe.throw(
+				"Cannot close this Technician Supply request without a Pick List. "
+				"Please complete the picking process first."
+			)
+
+		stock_entry = frappe.db.get_value(
+			"Stock Entry",
+			{"custom_warehouse_request": self.name, "docstatus": ["!=", 2]},
+			["name", "stock_entry_type"],
+			as_dict=True,
+		)
+
+		if not stock_entry:
+			frappe.throw(
+				"Cannot close this Technician Supply request — no Stock Entry "
+				"exists for its Pick List. Please submit the Pick List first."
+			)
+
+		if stock_entry.stock_entry_type != "Material Issue":
+			frappe.throw(
+				"Cannot close this Technician Supply request — linked Stock Entry "
+				f'<a href="/app/stock-entry/{stock_entry.name}">{stock_entry.name}</a> '
+				f'is a "{stock_entry.stock_entry_type}", not a "Material Issue".'
+			)
+
 	def on_update(self):
 		old_doc = self.get_doc_before_save()
 		if not old_doc:
@@ -106,3 +139,7 @@ class WarehouseRequest(Document):
 			from ivm.warehouse.services.delivery_note import _create_and_submit_delivery_note
 
 			_create_and_submit_delivery_note(self.name)
+		if status_changed_to_closed and self.request_reason == "Technician Supply":
+			from ivm.warehouse.services.stock_entry import _submit_linked_material_issue_stock_entry
+
+			_submit_linked_material_issue_stock_entry(self.name)

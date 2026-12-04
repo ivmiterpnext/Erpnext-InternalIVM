@@ -9,10 +9,10 @@
  "field_order": [
   "request_reason",
   "subject",
+  "customer",
   "related_project",
   "source_build_request",
   "related_case",
-  "customer",
   "column_break_hj6v7",
   "status",
   "priority",
@@ -265,7 +265,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Request Reason",
-   "options": "Product Testing\nBuild Machine\nBuild Locker\nBuild Kiosk\nBuild Vault\nWrap Ready\nPrint Labels\nDevice Request\nShipping Request\nReader Request\nTransport/Relocate Equipment\nShipping Quote\nOther",
+   "options": "Product Testing\nBuild Machine\nBuild Locker\nBuild Kiosk\nBuild Vault\nWrap Ready\nPrint Labels\nDevice Request\nShipping Request\nTechnician Supply\nReader Request\nTransport/Relocate Equipment\nShipping Quote\nOther",
    "reqd": 1
   },
   {

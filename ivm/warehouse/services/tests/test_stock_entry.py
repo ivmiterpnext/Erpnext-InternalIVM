@@ -5,7 +5,10 @@ from erpnext.stock.doctype.item.test_item import make_item
 from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.tests.utils import ERPNextTestSuite
 
-from ivm.warehouse.services.stock_entry import get_stock_entry_items_from_warehouse_request
+from ivm.warehouse.services.stock_entry import (
+	_submit_linked_material_issue_stock_entry,
+	get_stock_entry_items_from_warehouse_request,
+)
 
 COMPANY = "_Test Company"
 WAREHOUSE = "_Test Warehouse - _TC"
@@ -102,3 +105,48 @@ class TestGetStockEntryItemsFromWarehouseRequest(ERPNextTestSuite):
 
 		result = get_stock_entry_items_from_warehouse_request(wr.name)
 		self.assertEqual(len(result), 2)
+
+
+def _make_material_issue(wr_name, item_code, qty, submit=False):
+	se = make_stock_entry(
+		item_code=item_code,
+		qty=qty,
+		from_warehouse=WAREHOUSE,
+		company=COMPANY,
+		stock_entry_type="Material Issue",
+		do_not_submit=True,
+	)
+	se.custom_warehouse_request = wr_name
+	if submit:
+		se.submit()
+	else:
+		se.save(ignore_permissions=True)
+	return se
+
+
+class TestSubmitLinkedMaterialIssueStockEntry(ERPNextTestSuite):
+	"""_submit_linked_material_issue_stock_entry"""
+
+	def test_noop_when_no_stock_entry_linked(self):
+		wr = _make_warehouse_request(request_reason="Technician Supply")
+		_submit_linked_material_issue_stock_entry(wr.name)  # no throw
+		self.assertFalse(frappe.db.exists("Stock Entry", {"custom_warehouse_request": wr.name}))
+
+	def test_noop_when_linked_stock_entry_already_submitted(self):
+		item = make_item()
+		_seed_stock(item.name)
+		wr = _make_warehouse_request(request_reason="Technician Supply")
+		se = _make_material_issue(wr.name, item.name, 5, submit=True)
+		_submit_linked_material_issue_stock_entry(wr.name)  # no throw, no double-submit
+		se.reload()
+		self.assertEqual(se.docstatus, 1)
+
+	def test_submits_linked_draft_stock_entry(self):
+		item = make_item()
+		_seed_stock(item.name)
+		wr = _make_warehouse_request(request_reason="Technician Supply")
+		se = _make_material_issue(wr.name, item.name, 5, submit=False)
+		self.assertEqual(se.docstatus, 0)
+		_submit_linked_material_issue_stock_entry(wr.name)
+		se.reload()
+		self.assertEqual(se.docstatus, 1)

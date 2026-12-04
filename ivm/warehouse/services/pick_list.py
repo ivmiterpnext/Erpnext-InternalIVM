@@ -186,13 +186,29 @@ def _link_warehouse_request(stock_entry, pick_list):
 
 
 @frappe.whitelist()
-def submit_pick_list(pick_list, target_warehouse=None):
-	"""Submit the Pick List and create a draft Stock Entry from it."""
+def submit_pick_list(pick_list, target_warehouse=None, purpose="Material Transfer"):
+	"""Submit the Pick List and create a draft Stock Entry from it.
+
+	purpose="Material Transfer" (default): requires target_warehouse, produces a
+	Material Transfer Stock Entry (existing Build/Shipping behavior, unchanged).
+
+	purpose="Material Issue": target_warehouse is ignored/not required. Produces a
+	Material Issue Stock Entry with no target warehouse -- items permanently leave
+	inventory (Technician Supply use case).
+	"""
+	is_issue = purpose == "Material Issue"
+	if is_issue:
+		target_warehouse = None  # Material Issue has no target; ignore any passed value
+
 	pl_doc = _get_draft_pick_list(pick_list)
 	_apply_target_warehouse(pl_doc, target_warehouse)
 	pl_doc.submit()
 
 	stock_entry = _build_stock_entry_from_pick_list(pl_doc, target_warehouse)
+	if is_issue:
+		# Pick List can only carry "Material Transfer", so override both fields explicitly.
+		stock_entry.purpose = "Material Issue"
+		stock_entry.stock_entry_type = "Material Issue"
 	_link_warehouse_request(stock_entry, pick_list)
 	stock_entry.insert()
 

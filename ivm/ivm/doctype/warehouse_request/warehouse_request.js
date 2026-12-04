@@ -85,7 +85,8 @@ frappe.ui.form.on("Warehouse Request", {
 
 		var is_pick_request =
 			frm.doc.request_reason.includes("Build") ||
-			frm.doc.request_reason == "Shipping Request";
+			frm.doc.request_reason == "Shipping Request" ||
+			frm.doc.request_reason == "Technician Supply";
 		if (!is_pick_request) return;
 
 		// Non-inventory shipments, and Shipping Requests linked to a Build, skip the
@@ -120,7 +121,7 @@ frappe.ui.form.on("Warehouse Request", {
 					frm.add_custom_button(
 						__("Begin Picking"),
 						function () {
-							frappe.set_route("item_scanner", { warehouse_request: frm.doc.name });
+							open_picking(frm);
 						},
 						__("Stock")
 					);
@@ -131,7 +132,7 @@ frappe.ui.form.on("Warehouse Request", {
 					frm.add_custom_button(
 						__("Continue Picking"),
 						function () {
-							frappe.set_route("item_scanner", { warehouse_request: frm.doc.name });
+							open_picking(frm);
 						},
 						__("Stock")
 					);
@@ -180,6 +181,8 @@ frappe.ui.form.on("Warehouse Request", {
 						__("View")
 					);
 				}
+
+				if (frm.doc.request_reason === "Technician Supply") return;
 
 				if (docs.delivery_note) {
 					frm.add_custom_button(
@@ -237,6 +240,20 @@ frappe.ui.form.on("Warehouse Request", {
 		});
 	},
 });
+
+function open_picking(frm) {
+	if (frm.doc.request_reason == "Technician Supply") {
+		new ivm.ItemPickerDialog({
+			warehouse_request: frm.doc.name,
+			on_change: function () {
+				frm.reload_doc();
+			},
+		}).show();
+		return;
+	}
+
+	frappe.set_route("item_scanner", { warehouse_request: frm.doc.name });
+}
 
 function add_create_delivery_note_button(frm) {
 	if (!frappe.user.has_role("Warehouse Manager")) return;
