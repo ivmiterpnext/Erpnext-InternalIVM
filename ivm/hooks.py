@@ -4,6 +4,16 @@ app_publisher = "IVM"
 app_description = "IVM Integration App"
 app_email = "itsupport@ivminc.com"
 app_license = "mit"
+app_logo_url = "/assets/ivm/images/ivm-logo.svg"
+
+add_to_apps_screen = [
+	{
+		"name": app_name,
+		"logo": app_logo_url,
+		"title": app_title,
+		"route": "/desk",
+	}
+]
 
 # Includes in <head>
 # ------------------
@@ -37,6 +47,7 @@ fixtures = [
 	"Connectivity Type",
 	"Card Reader Type",
 	"Bin Size",
+	"Locker Bin Template",
 	{
 		"dt": "List View Settings",
 		"filters": [["name", "in", ["Issue", "Project", "Warehouse Request", "Version", "Lead"]]],
@@ -199,6 +210,7 @@ fixtures = [
 					"IT",
 					"Warehousing",
 					"Deployments",
+					"IVM Home",
 				],
 			]
 		],
@@ -216,7 +228,6 @@ fixtures = [
 	# "shortcuts" child table via as_dict(), so a separate standalone declaration
 	# would cause every sync_fixtures() call to insert two full copies of every
 	# shortcut (see ivm.patches.dedupe_workspace_shortcuts for the historical fix).
-	{"dt": "Sidebar", "filters": [["name", "=", "IT"]]},
 	{"dt": "Print Format", "filters": [["standard", "=", "No"]]},
 	{
 		"dt": "Report",
@@ -239,6 +250,7 @@ app_include_css = [
 	"/assets/ivm/css/chatbox_widget.css",
 	"/assets/ivm/css/embedded_form.css",
 	"/assets/ivm/css/project.css",
+	"/assets/ivm/css/arm_confirm_button.css",
 ]
 
 app_include_js = [
@@ -247,7 +259,9 @@ app_include_js = [
 	"/assets/ivm/js/embedded_form.js",
 	"/assets/ivm/js/chatbox_widget.js",
 	"/assets/ivm/js/barcode_scanner_override.js",
+	"/assets/ivm/js/arm_confirm_button.js",
 	"/assets/ivm/js/item_picker_dialog.js",
+	"/assets/ivm/js/column_diagram.js",
 	"/assets/ivm/js/machine_detail_grids.js",
 	"/assets/ivm/js/frappe_overrides/email_recipient_parsing.js",
 ]
@@ -284,7 +298,6 @@ doctype_list_js = {
 	# "Opportunity": "public/js/listview/Opportunity_listview.js",
 	"Customer": "public/js/listview/Customer_listview.js",
 	"User": "public/js/listview/user_listview.js",
-	"Calendar Events": "public/js/calendar.js",
 	# "Project": "public/js/listview/project_listview.js",
 }
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -309,7 +322,7 @@ get_website_user_home_page = "ivm.client_portal.utils.home_page.get_website_user
 # ----------
 
 jinja = {
-	"methods": ["ivm.warehouse.services.warehouse_request.render_machine_details_html"],
+	"methods": ["ivm.warehouse.services.machine_details_print.render_machine_details_html"],
 }
 
 # Installation
@@ -348,7 +361,7 @@ jinja = {
 # Override standard doctype classes
 
 override_doctype_class = {
-	"Email Account": "ivm.support.overrides.CustomEmailAccount",
+	"Email Account": "ivm.it.overrides.CustomEmailAccount",
 	"Connected App": "ivm.overrides.connected_app_token_refresh.CustomConnectedApp",
 }
 # Document Events
@@ -360,8 +373,8 @@ doc_events = {
 		"before_validate": "ivm.client_portal.event_handlers.user.enforce_portal_user_roles",
 	},
 	"Communication": {
-		"before_validate": "ivm.support.event_handlers.communication.sanitize_email_header_fields",
-		"on_update": "ivm.support.event_handlers.communication.on_update",
+		"before_validate": "ivm.it.event_handlers.communication.sanitize_email_header_fields",
+		"on_update": "ivm.it.event_handlers.communication.on_update",
 	},
 	"Item": {"before_save": "ivm.warehouse.event_handlers.item.before_save"},
 	"Wiki Document": {
@@ -460,8 +473,8 @@ override_whitelisted_methods = {
 # generated from the base implementation of the doctype dashboard,
 # along with any modifications made in other Frappe apps
 override_doctype_dashboards = {
-	"Issue": "ivm.api.get_data",
-	"Project": "ivm.api.override_project_dashboard",
+	"Issue": "ivm.it.overrides.get_data",
+	"Project": "ivm.deployments.overrides.override_project_dashboard",
 }
 
 # exempt linked doctypes from being automatically cancelled
@@ -513,3 +526,15 @@ override_doctype_dashboards = {
 # auth_hooks = [
 # "ivm.auth.validate"
 # ]
+
+# Protect __UserSettings (per-user list filters, GridView column config, report
+# columns/sort, etc. -- stored in Redis under this key prefix) from
+# `bench clear-cache`. Frappe's cache_manager.clear_cache() deletes every Redis
+# key for the site except ones matching persistent_cache_keys -- "_user_settings"
+# isn't in frappe's own default list, so a routine clear-cache (e.g. after an
+# asset rebuild) silently wipes every user's saved filters/grid columns
+# sitewide. There's no legitimate reason clear-cache needs to touch this --
+# it's meant for clearing boot/doctype-meta/website caches, not user data.
+persistent_cache_keys = [
+	"_user_settings",
+]

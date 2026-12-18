@@ -126,6 +126,22 @@
 		"setupMachineDetailGrids": true,
 		"validateUniqueMachineNames": true,
 		"renderBinsReadOnly": true,
-		"Html5Qrcode": true
+		"renderBinsWithDiagram": true,
+		"Html5Qrcode": true,
+		"VAULT_COLUMNS": true,
+		"SMARTSYNC_MAX_COLUMNS": true,
+		"groupByColumn": true,
+		"binsTotalHeight": true,
+		"renderColumnSvg": true,
+		"getColumnProfile": true,
+		"parseBinsJson": true,
+		"getBinSizeOptions": true,
+		"readRowBins": true,
+		"saveBinsFromContainer": true,
+		"addBinRow": true,
+		"targetColumnTotal": true,
+		"filterTableByColumn": true,
+		"updateAddButtonState": true,
+		"drawDiagramPreview": true
 	}
 }

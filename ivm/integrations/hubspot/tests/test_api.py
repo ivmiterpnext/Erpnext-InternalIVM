@@ -375,6 +375,32 @@ class TestGetOwnerEmail(FrappeTestCase):
 
 			self.assertIsNone(result)
 
+	def test_rate_limit_exhausted_propagates_not_swallowed(self):
+		"""HubSpotRateLimitExhausted from the underlying fetch propagates, not swallowed as None"""
+		with patch("ivm.integrations.hubspot.api._get") as mock_get:
+			mock_get.side_effect = HubSpotRateLimitExhausted(30.0)
+
+			get_owner_email.cache_clear()
+			with self.assertRaises(HubSpotRateLimitExhausted):
+				get_owner_email("owner_rate_limited")
+
+	def test_failed_call_not_cached_retries_on_next_call(self):
+		"""A failed call returns None but is not cached; a later call for the same
+		owner_id after the API recovers hits the API again and returns the real email."""
+		with patch("ivm.integrations.hubspot.api._get") as mock_get:
+			get_owner_email.cache_clear()
+
+			mock_get.side_effect = requests.exceptions.RequestException("transient error")
+			first_result = get_owner_email("owner_retry_after_failure")
+			self.assertIsNone(first_result)
+
+			mock_get.side_effect = None
+			mock_get.return_value = {"email": "recovered@example.com"}
+			second_result = get_owner_email("owner_retry_after_failure")
+			self.assertEqual(second_result, "recovered@example.com")
+
+			self.assertEqual(mock_get.call_count, 2)
+
 
 class TestDownloadFile(FrappeTestCase):
 	"""download_file with metadata and content fetch"""

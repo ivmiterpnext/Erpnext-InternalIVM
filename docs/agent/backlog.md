@@ -37,7 +37,7 @@ Known gaps and open questions surfaced during other work (test coverage audits, 
 - `ivm/fixtures/server_script.json` — two records, both `doctype_event: "Before Insert"`, `reference_doctype: "Warehouse Request"`:
   - `"Build Request Subject Generation"`: `if "Build" in doc.request_reason: doc.subject = 'Build Request: '+ doc.related_project`
   - `"Wrap Ready Subject"`: matches `"Wrap Ready" in doc.request_reason` **or** `"Build" in doc.request_reason`, and sets `doc.subject = str(doc.request_reason)+': ' + str(doc.project_name) + ' ' + str(doc.related_project)`
-- `ivm/warehouse/services/warehouse_request.py` — `create_build_requests_from_detail_rows()` (~line 146) and `create_shipping_request_from_build()` (~line 316) both explicitly set `wr.subject = ...` before insert, apparently unaware their value gets overwritten.
+- `ivm/warehouse/services/warehouse_request.py` — `_insert_build_request()` and `create_shipping_request_from_build()` both explicitly set `wr.subject = ...` before insert, apparently unaware their value gets overwritten.
 - `ivm/warehouse/services/tests/test_warehouse_request.py::TestWarehouseRequestQuery` — the tests that surfaced this (had to switch `request_reason` to `"Shipping Request"` to get subject assertions to pass at all).
 
 **What's confirmed (empirically, via test reproduction on 2026-09-16):**
@@ -251,3 +251,69 @@ No parallel-run period — v1 signature verification (SHA-256 client-secret+body
 1. Is this backfill still re-run periodically, or was it a point-in-time 2026-01-01+ backfill that is effectively done? If done, it can be left as historical code and the field drop can proceed without rewiring, provided the patch is never re-executed.
 2. Are there future re-run plans (new HubSpot deals created after the last run, or another rate-limit resume)? If yes, rewiring is required before the drop.
 3. Does prod's Patch Log show `backfill_deals_from_hubspot` as applied? If not, the first `bench migrate` on prod would run it against the field being dropped.
+
+---
+
+## Dead machine-sync code in the HubSpot deployment site handler
+
+**Where to look first:**
+- `ivm/integrations/hubspot/deployment_site_handler.py` — `_fetch_site_machines()` and `sync_machine()`.
+- `ivm/integrations/hubspot/tests/test_routing.py::test_machine_is_unhandled_after_disconnect` — per-machine-type HubSpot routing is disconnected, so machine webhooks route to `"unhandled"` and never reach `sync_machine`.
+- `ivm/integrations/hubspot/tests/test_deployment_site_handler.py` — `TestSyncMachine` and the `_fetch_site_machines` patch targets in the site-sync tests.
+
+**What's confirmed (grep, 2026-12-03):**
+- `_fetch_site_machines` has no production callers. The only references are patch strings in `test_deployment_site_handler.py`, which patch a name the handler never invokes.
+- `sync_machine` has no production callers after `sync_bin` (HubSpot bin import) was removed. The only references are its own tests.
+- Both functions are dead code. Nothing currently calls them.
+
+**Open questions for whoever picks this up:**
+1. Delete both functions and `TestSyncMachine`, or keep them for a planned machine-routing re-enable? If re-enabled, confirm which routing path should call `sync_machine` before reviving it.
+2. Once deleted, the `_fetch_site_machines` patch targets in the site-sync tests can be removed too.
+
+## Equipment info Task description is a stopgap
+
+`_build_equipment_info_description` in `ivm/warehouse/services/warehouse_request.py` formats machine data into a Task description for manual entry into iCorp. Intended to be replaced by pushing the data directly to iCorp.
+
+---
+
+## Retire legacy connectivity-quantity and Project label color fields
+
+**Context (2026-12-17):** Label color is per machine (detail rows). Connectivity device quantity is obsolete. Warehouse Request `label_color` and `connectivity_device_quantity` no longer `fetch_from` Project, and Project's `label_color` / `connectivity_devices_quantity` are hidden on `custom_schema_version >= 2` (`ivm/ivm/custom/project.json`). v1 Projects still show and hold the legacy values.
+
+**Remaining work:**
+1. Retire Server Script "Create Connectivity Request" (Warehouse Request, After Insert, `ivm/fixtures/server_script.json`) and Client Script "Test Button 2" (Warehouse Request, `ivm/fixtures/client_script.json`); both read `connectivity_device_quantity`. The server script already never fires for v2 Build requests because v2 never sets `connectivity`.
+2. Once v1 data is no longer needed, remove Project custom fields `label_color` and `connectivity_devices_quantity` with a patch that deletes the Custom Field records and drops the columns.
+
+---
+
+## Pick List `parent_warehouse` reused as transfer target, not ERPNext's source meaning
+
+**Context (2026-12-17):** ERPNext's `Pick List.parent_warehouse` is the *source* warehouse used to filter automatic item-location suggestions (`erpnext/stock/doctype/pick_list/pick_list.py`, `set_item_locations`, ~L614: `from_warehouses = [self.parent_warehouse]`). `ivm/warehouse/services/pick_list.py::submit_pick_list` and `item_picker_dialog.js` instead set it to the *target* warehouse for the Material Transfer Stock Entry, and `_build_stock_entry_from_pick_list` copies it into each row's `t_warehouse`.
+
+**Why it hasn't broken anything:** every Pick List created through this app has `pick_manually = 1` (`create_pick_list`), which skips `set_item_locations()` entirely — `parent_warehouse` is never read as a source filter in practice.
+
+**Risk:** if auto-pick (`pick_manually = 0`) is ever turned on for any Pick List in this app, `parent_warehouse` would suddenly also restrict item-location suggestions to the target warehouse, which is unrelated to what it's being set for here.
+
+**Also noticed in the same area:** `Pick List Location.stock_qty` is not a snapshot of Bin availability — ERPNext's own `set_stock_qty()` (same file, ~L122-140) recomputes it as `qty * conversion_factor` on every `validate()`. `serialize_pick_list` uses `loc.stock_qty` as `available_qty` for submitted Pick Lists, which in practice just redisplays the picked qty, not remaining stock. Pre-existing behavior, not changed in this pass; flagging since a future UI change might assume `available_qty` means something it doesn't for submitted lists.
+
+**Open question:** should the transfer target get its own field (e.g. on Warehouse Request or a dedicated Pick List field) instead of overloading `parent_warehouse`?
+
+---
+
+## Inactive managed iCorp client gets wrongly rejected by Project's icorp_client_id fallback validation
+
+**Where to look first:** `ivm/deployments/event_handlers/project.py::_validate_icorp_client_id`, the `elif not chosen:` fallback branch. `ivm/deployments/services/deployment_clients.py::_deployable_clients` for why `chosen` can be `None`.
+
+**Confirmed (2026-12-18, by tracing, not yet reproduced):** `_deployable_clients(doc.customer)` filters `is_active = 1` for both "own" and "managed" iCorp Client Link groups — the same filter that backs the `icorp_client_id` dropdown. When a Project's already-set `icorp_client_id` is a **managed** (partner) relationship whose client has since gone inactive, `chosen` is `None` (it's no longer in the candidate list), and the fallback does:
+```python
+link_customer = frappe.db.get_value("iCorp Client Link", doc.icorp_client_id, "customer")
+if link_customer != doc.customer:
+    frappe.throw(...)
+```
+`link_customer` here is the client's own (end-customer) `customer` field. For a managed relationship, `doc.customer` was set to the *partner* (the managing Customer), not the end-customer — so `link_customer != doc.customer` is true even though the relationship is legitimate, and the save is wrongly rejected. The primary `chosen`/`by_name` path already handles this correctly for *active* managed clients (swaps `doc.customer` to the end-customer, sets `partner_customer`); the fallback was never updated to do the same check for the inactive case.
+
+**When it actually triggers:** a Project already has a managed-partner `icorp_client_id` saved. That specific iCorp Client Link later goes inactive. The user saves the Project again for any reason that still flips `strict` to `True` (e.g. `has_value_changed("customer")`, even reverting to the same value) while `icorp_client_id` itself is unchanged — it falls into the fallback and gets rejected.
+
+**Fix sketch (not yet built):** the fallback needs to replicate the managed-relationship check the primary path gets for free from `_deployable_clients`'s SQL — i.e. also accept when `link_customer`'s own `parent_client`'s `customer` equals `doc.customer` (same shape as `derive_partner`), not just a direct `link_customer == doc.customer` match.
+
+**Open question:** how often do managed clients actually go inactive while still attached to an existing Project? If rare, this may not be worth fixing ahead of the broader iCorp provisioning work already tracked above ("iCorp location + machine provisioning via Generate Build Requests").

@@ -24,8 +24,8 @@
   "disable_sidebar_stats": 0,
   "docstatus": 0,
   "doctype": "List View Settings",
-  "fields": "[{\"fieldname\":\"project_name\",\"label\":\"Project Name\",\"width\":375},{\"fieldname\":\"status_field\",\"label\":\"Status\",\"width\":80},{\"fieldname\":\"machine_numbers\",\"label\":\"Machine Numbers\",\"width\":130},{\"fieldname\":\"install_type\",\"label\":\"Install Type\",\"width\":105}]",
-  "modified": "2026-11-16 19:11:29.307021",
+  "fields": "[{\"fieldname\":\"project_name\",\"label\":\"Project Name\",\"width\":375},{\"fieldname\":\"status_field\",\"label\":\"Status\",\"width\":80},{\"fieldname\":\"stage\",\"label\":\"Stage\"},{\"fieldname\":\"customer\",\"label\":\"Client\"},{\"fieldname\":\"machine_names\",\"label\":\"Machine Names\",\"width\":130}]",
+  "modified": "2026-12-14 19:04:57.424106",
   "name": "Project",
   "show_tags": 0
  },

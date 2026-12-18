@@ -18,11 +18,6 @@ from typing import Any
 
 # Import from ivm (requires bench Python environment)
 from ivm.integrations.hubspot.constants import (
-	BIN_ASSOCIATION_KEY,
-	BIN_FIELD_MAP,
-	BIN_PROPERTIES,
-	BIN_TYPE_ID,
-	CALL_PROPERTIES,
 	CALL_TYPE_ID,
 	COMPANY_FIELD_MAP,
 	COMPANY_PROPERTIES,
@@ -33,16 +28,12 @@ from ivm.integrations.hubspot.constants import (
 	DEAL_TYPE_ID,
 	DEPLOYMENT_SITE_ASSOCIATION_KEY,
 	DEPLOYMENT_SITE_TYPE_ID,
-	EMAIL_PROPERTIES,
 	EMAIL_TYPE_ID,
 	EMAIL_WEBHOOK_UNSUPPORTED_PROPERTIES,
 	ENGAGEMENT_PROPERTIES,
 	ENGAGEMENT_TYPE_BY_OBJECT_TYPE_ID,
 	MACHINE_PROPERTIES,
-	MACHINE_TYPE_TO_ASSOCIATION_KEY,
-	MEETING_PROPERTIES,
 	MEETING_TYPE_ID,
-	NOTE_PROPERTIES,
 	NOTE_TYPE_ID,
 	SITE_FIELD_MAP,
 	SMARTCENTER_ASSOCIATION_KEY,
@@ -55,7 +46,6 @@ from ivm.integrations.hubspot.constants import (
 	SMARTSYNC_TYPE_ID,
 	SMARTVAULT_ASSOCIATION_KEY,
 	SMARTVAULT_TYPE_ID,
-	TASK_PROPERTIES,
 	TASK_TYPE_ID,
 )
 from ivm.integrations.hubspot.routing import SYNC_TARGETS
@@ -84,7 +74,6 @@ def _build_type_id_to_name() -> dict[str, str]:
 		TASK_TYPE_ID: "TASK",
 		MEETING_TYPE_ID: "MEETING_EVENT",
 		DEPLOYMENT_SITE_TYPE_ID: DEPLOYMENT_SITE_ASSOCIATION_KEY,
-		BIN_TYPE_ID: BIN_ASSOCIATION_KEY,
 		SMARTSTATION_TYPE_ID: SMARTSTATION_ASSOCIATION_KEY,
 		SMARTLOCKER_TYPE_ID: SMARTLOCKER_ASSOCIATION_KEY,
 		SMARTSYNC_TYPE_ID: SMARTSYNC_ASSOCIATION_KEY,
@@ -112,8 +101,6 @@ def _get_properties_for_type(type_id: str) -> list[str]:
 		return list(SITE_FIELD_MAP.keys())
 	elif type_id in MACHINE_PROPERTIES:
 		return _dedupe_properties(MACHINE_PROPERTIES[type_id])
-	elif type_id == BIN_TYPE_ID:
-		return BIN_PROPERTIES
 	elif type_id in ENGAGEMENT_TYPE_BY_OBJECT_TYPE_ID:
 		engagement_type = ENGAGEMENT_TYPE_BY_OBJECT_TYPE_ID[type_id]
 		props = ENGAGEMENT_PROPERTIES.get(engagement_type, [])
@@ -143,7 +130,7 @@ def generate_subscriptions(active: bool, base_url: str) -> dict[str, Any]:
 	type_id_to_name = _build_type_id_to_name()
 	_validate_type_ids(type_id_to_name)
 
-	# Order of object types: DEAL, CONTACT, COMPANY, deployment_sites, machines, bins, engagements
+	# Order of object types: DEAL, CONTACT, COMPANY, deployment_sites, machines, engagements
 	type_order = [
 		DEAL_TYPE_ID,
 		CONTACT_TYPE_ID,
@@ -154,7 +141,6 @@ def generate_subscriptions(active: bool, base_url: str) -> dict[str, Any]:
 		SMARTSYNC_TYPE_ID,
 		SMARTVAULT_TYPE_ID,
 		SMARTCENTER_TYPE_ID,
-		BIN_TYPE_ID,
 		NOTE_TYPE_ID,
 		CALL_TYPE_ID,
 		EMAIL_TYPE_ID,

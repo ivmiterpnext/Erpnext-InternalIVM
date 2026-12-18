@@ -5,6 +5,7 @@ Event handlers for Project documents.
 import frappe
 from frappe.model.document import Document
 
+from ivm.deployments.services import bins
 from ivm.deployments.utils.date_calculations import add_business_days
 
 # Each tuple: (field_name, expedited_days, domestic_days, international_days)
@@ -46,6 +47,20 @@ def validate(doc: Document, method: str | None = None) -> None:
 	_update_install_checklist_due(doc)
 	_require_customer_for_deployment(doc)
 	_validate_icorp_client_id(doc)
+	_enforce_column_rows(doc)
+
+
+_COLUMN_TABLE_LABELS: dict[str, str] = {
+	"custom_deployment_smartlocker_details": "SmartLocker",
+	"custom_deployment_smartsync_details": "SmartSync",
+	"custom_deployment_smartvault_details": "SmartVault",
+}
+
+
+def _enforce_column_rows(doc: Document) -> None:
+	"""Apply the implied-SmartScreen rule and enforce bin height limits on every
+	SmartLocker/SmartSync/SmartVault row."""
+	bins.enforce_column_rows(doc, _COLUMN_TABLE_LABELS)
 
 
 def after_insert(doc: Document, method: str | None = None) -> None:

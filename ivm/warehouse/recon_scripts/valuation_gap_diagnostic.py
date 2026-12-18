@@ -24,6 +24,8 @@ WAREHOUSE_MAP = {
 
 EXCLUDED_WAREHOUSES = {
 	"Build In Progress - I",
+	"Ready to Ship - I",
+	"Ready for Technician - I",
 	"Finished Goods - I",
 	"Goods In Transit - I",
 	"IT - I",

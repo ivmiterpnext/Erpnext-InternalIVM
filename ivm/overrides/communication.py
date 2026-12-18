@@ -13,7 +13,7 @@ Frappe's unreleased `develop` branch, is not backported to version-16
 get_contacts/get_emails.
 
 This is defense-in-depth alongside
-ivm.support.event_handlers.communication.sanitize_email_header_fields, which
+ivm.it.event_handlers.communication.sanitize_email_header_fields, which
 fixes the specific root cause observed so far (un-collapsed RFC 5322 header
 folding). This override additionally guards get_contacts()'s auto-contact-
 creation path against any other malformed-address shape: if any address

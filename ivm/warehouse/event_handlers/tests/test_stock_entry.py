@@ -146,24 +146,24 @@ class TestValidateCustomWarehouseRequestType(ERPNextTestSuite):
 
 
 class TestValidateTechnicianSupplyType(ERPNextTestSuite):
-	"""validate(): Technician Supply Warehouse Requests must be Material Issue"""
+	"""validate(): Technician Supply follows the same Material Transfer-only rule"""
 
-	def test_throws_when_type_is_not_material_issue(self):
+	def test_passes_when_type_is_material_transfer(self):
+		item = make_item()
+		_seed_stock(item.name)
+		wr = _make_warehouse_request(request_reason="Technician Supply")
+
+		se = _make_stock_entry(item.name, 5, stock_entry_type="Material Transfer", wr_name=wr.name)
+		self.assertTrue(se.name)
+
+	def test_throws_when_type_is_material_issue(self):
 		item = make_item()
 		_seed_stock(item.name)
 		wr = _make_warehouse_request(request_reason="Technician Supply")
 
 		with self.assertRaises(frappe.ValidationError) as ctx:
-			_make_stock_entry(item.name, 5, stock_entry_type="Material Transfer", wr_name=wr.name)
-		self.assertIn("Material Issue", str(ctx.exception))
-
-	def test_passes_when_type_is_material_issue(self):
-		item = make_item()
-		_seed_stock(item.name)
-		wr = _make_warehouse_request(request_reason="Technician Supply")
-
-		se = _make_stock_entry(item.name, 5, stock_entry_type="Material Issue", wr_name=wr.name)
-		self.assertTrue(se.name)
+			_make_stock_entry(item.name, 5, stock_entry_type="Material Issue", wr_name=wr.name)
+		self.assertIn("Material Transfer", str(ctx.exception))
 
 
 class TestAfterInsert(ERPNextTestSuite):

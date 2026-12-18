@@ -2,17 +2,6 @@
  {
   "docstatus": 0,
   "doctype": "Client Script",
-  "dt": "Warehouse Request",
-  "enabled": 1,
-  "modified": "2023-12-21 08:04:02.433817",
-  "module": "IVM",
-  "name": "Warehouse Bonus Time Stamp",
-  "script": "frappe.ui.form.on('Warehouse Request', {\n\tbefore_save(frm) {\n\t    if(frm.doc.bonus_requirement_met!== undefined){\n\t        if(frm.doc.bonus_requirement_met.length > 0 && frm.doc.bonus_timestamp !== null){\n\t            frm.doc.bonus_timestamp = frappe.datetime.now_datetime();\n\t            //cur_frm.set_value(\"bonus_timestamp\", frappe.datetime.now_datetime());\n\t\t        frm.refresh_field('bonus_timestamp');\n\t        }else{\n\t        frm.doc.bonus_timestamp = null;\n\t        }\n\t    }\n\n\t}\n});\n",
-  "view": "Form"
- },
- {
-  "docstatus": 0,
-  "doctype": "Client Script",
   "dt": "Issue",
   "enabled": 1,
   "modified": "2023-12-02 10:52:05.950435",

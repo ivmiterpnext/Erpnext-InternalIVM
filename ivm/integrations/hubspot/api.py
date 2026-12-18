@@ -13,15 +13,9 @@ import frappe
 import requests
 
 from ivm.integrations.hubspot.constants import (
-	BIN_ASSOCIATION_KEY,
-	BIN_PROPERTIES,
-	BIN_TYPE_ID,
 	DEAL_TYPE_ID,
 	DEPLOYMENT_SITE_ASSOCIATION_KEY,
 	DEPLOYMENT_SITE_TYPE_ID,
-	MACHINE_PROPERTIES,
-	MACHINE_TYPE_TO_ASSOCIATION_KEY,
-	MACHINE_TYPES_WITH_BINS,
 )
 
 HUBSPOT_API_BASE = "https://api.hubapi.com"
@@ -30,6 +24,12 @@ DEFAULT_TIMEOUT_SECONDS = 30
 _MAX_RETRIES = 3
 _RETRY_BACKOFF_SECONDS = 1.0
 _SERVER_ERROR_CODES = frozenset({500, 502, 503, 504})
+
+# HubSpot's CRM API (objects/associations/owners) and Files API are separate
+# API families that could version independently, even though they currently
+# share the same date-stamped version string.
+_CRM_API_VERSION = "2026-09"
+_FILES_API_VERSION = "2026-09"
 
 
 def _get_conf(key: str, label: str) -> str:
@@ -178,7 +178,7 @@ def get_custom_object(
 	params: dict[str, str] = {}
 	if properties:
 		params["properties"] = ",".join(properties)
-	return _get(f"/crm/objects/2026-09/{object_type_id}/{object_id}", params or None)
+	return _get(f"/crm/objects/{_CRM_API_VERSION}/{object_type_id}/{object_id}", params or None)
 
 
 def get_deal(deal_id: int | str, properties: list[str] | None = None) -> dict[str, Any]:
@@ -196,17 +196,6 @@ def get_contact(contact_id: int | str, properties: list[str] | None = None) -> d
 	return get_custom_object("contacts", contact_id, properties)
 
 
-def get_machine(machine_type_id: str, machine_id: int | str) -> dict[str, Any]:
-	"""Fetch a machine custom object with its relevant properties."""
-	props = MACHINE_PROPERTIES.get(machine_type_id, [])
-	return get_custom_object(machine_type_id, machine_id, properties=props)
-
-
-def get_bin(bin_id: int | str) -> dict[str, Any]:
-	"""Fetch a bin custom object with its properties."""
-	return get_custom_object(BIN_TYPE_ID, bin_id, properties=BIN_PROPERTIES)
-
-
 def get_associated_ids(
 	object_type: str,
 	object_id: int | str,
@@ -216,7 +205,7 @@ def get_associated_ids(
 	"""Fetch association IDs for any object."""
 
 	res = _get(
-		f"/crm/objects/2026-09/{object_type}/{object_id}",
+		f"/crm/objects/{_CRM_API_VERSION}/{object_type}/{object_id}",
 		params={"associations": association_type},
 	)
 	results = res.get("associations", {}).get(association_key, {}).get("results", [])
@@ -235,14 +224,9 @@ def get_deal_contact_ids(deal_id: int | str) -> list[str]:
 	return get_associated_ids("deals", deal_id, "contacts", "contacts")
 
 
-def get_deal_company_ids(deal_id: int | str) -> list[str]:
-	"""Fetch company association IDs for a deal."""
-	return get_associated_ids("deals", deal_id, "companies", "companies")
-
-
 def get_deal_company_associations(deal_id: int | str) -> list[dict[str, Any]]:
 	"""Fetch typed (2026-09) company associations for a deal, including label info."""
-	res = _get(f"/crm/objects/2026-09/deals/{deal_id}/associations/companies")
+	res = _get(f"/crm/objects/{_CRM_API_VERSION}/deals/{deal_id}/associations/companies")
 	return [
 		{
 			"to_object_id": r.get("toObjectId"),
@@ -273,35 +257,6 @@ def get_deal_company_ids_by_role(deal_id: int | str) -> tuple[str | None, str | 
 	return primary_id, master_id
 
 
-def get_site_machine_ids(site_id: int | str, machine_type_id: str) -> list[str]:
-	"""Fetch machine association IDs for a deployment site."""
-
-	assoc_suffix = MACHINE_TYPE_TO_ASSOCIATION_KEY.get(machine_type_id, "")
-	if not assoc_suffix:
-		return []
-	association_key = _build_association_key(assoc_suffix)
-	return get_associated_ids(
-		DEPLOYMENT_SITE_TYPE_ID,
-		site_id,
-		machine_type_id,
-		association_key,
-	)
-
-
-def get_machine_bin_ids(machine_type_id: str, machine_id: int | str) -> list[str]:
-	"""Fetch bin association IDs for a machine."""
-
-	if machine_type_id not in MACHINE_TYPES_WITH_BINS:
-		return []
-	association_key = _build_association_key(BIN_ASSOCIATION_KEY)
-	return get_associated_ids(
-		machine_type_id,
-		machine_id,
-		BIN_TYPE_ID,
-		association_key,
-	)
-
-
 # ---------------------------------------------------------------------------
 # Reverse association lookups (child → parent)
 # ---------------------------------------------------------------------------
@@ -326,23 +281,6 @@ def get_machine_site_ids(machine_type_id: str, machine_id: int | str) -> list[st
 		DEPLOYMENT_SITE_TYPE_ID,
 		site_assoc_key,
 	)
-
-
-def get_bin_machine_ids(bin_id: int | str) -> list[tuple[str, str]]:
-	"""Fetch (machine_type_id, machine_id) pairs for a bin (reverse lookup).
-
-	Checks all machine types that support bins and returns all matches.
-	"""
-	results: list[tuple[str, str]] = []
-	for machine_type_id in MACHINE_TYPES_WITH_BINS:
-		assoc_suffix = MACHINE_TYPE_TO_ASSOCIATION_KEY.get(machine_type_id, "")
-		if not assoc_suffix:
-			continue
-		assoc_key = _build_association_key(assoc_suffix)
-		ids = get_associated_ids(BIN_TYPE_ID, bin_id, machine_type_id, assoc_key)
-		for mid in ids:
-			results.append((machine_type_id, mid))
-	return results
 
 
 def get_engagement_deal_ids(engagement_type: str, engagement_id: int | str) -> list[str]:
@@ -384,7 +322,7 @@ def get_deal_email_ids_batch(deal_ids: list[str]) -> dict[str, list[str]]:
 	for i in range(0, len(deal_ids), _BATCH_ASSOCIATIONS_CHUNK_SIZE):
 		chunk = deal_ids[i : i + _BATCH_ASSOCIATIONS_CHUNK_SIZE]
 		response = _post(
-			"/crm/associations/2026-09/deals/emails/batch/read",
+			f"/crm/associations/{_CRM_API_VERSION}/deals/emails/batch/read",
 			{"inputs": [{"id": did} for did in chunk]},
 		)
 		for entry in response.get("results", []):
@@ -415,14 +353,14 @@ def download_file(file_id: str) -> tuple[str, bytes] | None:
 	which returns a time-limited pre-signed CDN URL that works without auth.
 	"""
 	try:
-		meta = _get(f"/files/2026-09/files/{file_id}")
+		meta = _get(f"/files/{_FILES_API_VERSION}/files/{file_id}")
 		name = meta.get("name", f"hubspot_file_{file_id}")
 		extension = meta.get("extension", "")
 		if extension and not name.endswith(f".{extension}"):
 			name = f"{name}.{extension}"
 
 		# Get a pre-signed download URL valid for this request.
-		signed = _get(f"/files/2026-09/files/{file_id}/signed-url")
+		signed = _get(f"/files/{_FILES_API_VERSION}/files/{file_id}/signed-url")
 		cdn_url = signed.get("url")
 		if not cdn_url:
 			frappe.logger("hubspot").warning(f"No signed URL returned for HubSpot file {file_id}")
@@ -431,6 +369,8 @@ def download_file(file_id: str) -> tuple[str, bytes] | None:
 		# The pre-signed URL includes auth in the query string — no headers needed.
 		response = _download(cdn_url)
 		return (name, response.content)
+	except HubSpotRateLimitExhausted:
+		raise
 	except Exception:
 		frappe.logger("hubspot").warning(
 			f"Failed to download HubSpot file {file_id}: {frappe.get_traceback(with_context=False)}"
@@ -439,18 +379,32 @@ def download_file(file_id: str) -> tuple[str, bytes] | None:
 
 
 @lru_cache(maxsize=512)
+def _fetch_owner_email(owner_id: int | str) -> str | None:
+	"""Raw, cached fetch. Exceptions propagate uncached — functools.lru_cache
+	only stores normal returns, so a failed attempt is never remembered."""
+	data = _get(f"/crm/owners/{_CRM_API_VERSION}/{owner_id}")
+	return data.get("email") or None
+
+
 def get_owner_email(owner_id: int | str) -> str | None:
 	"""Fetch the email for a HubSpot owner, or None if unresolvable.
 
-	Results are cached in-memory (up to 512 entries) so repeated calls for
-	the same owner ID within a single worker process don't hit the API again.
+	Successful lookups (including a genuine "no email set" result) are
+	cached in-memory (up to 512 entries) so repeated calls for the same
+	owner ID within a single worker process don't hit the API again.
+	Failed attempts are never cached, so a transient error doesn't
+	permanently block resolution for that owner.
 	"""
 	try:
-		data = _get(f"/crm/owners/2026-09/{owner_id}")
-		return data.get("email") or None
+		return _fetch_owner_email(owner_id)
+	except HubSpotRateLimitExhausted:
+		raise
 	except Exception:
 		frappe.logger("hubspot").warning(f"Could not resolve HubSpot owner {owner_id}")
 		return None
+
+
+get_owner_email.cache_clear = _fetch_owner_email.cache_clear
 
 
 def search_deals(
@@ -474,7 +428,7 @@ def search_deals(
 	}
 	if after:
 		payload["after"] = after
-	return _post("/crm/objects/2026-09/deals/search", payload)
+	return _post(f"/crm/objects/{_CRM_API_VERSION}/deals/search", payload)
 
 
 def search_contacts(
@@ -498,7 +452,7 @@ def search_contacts(
 	}
 	if after:
 		payload["after"] = after
-	return _post("/crm/objects/2026-09/contacts/search", payload)
+	return _post(f"/crm/objects/{_CRM_API_VERSION}/contacts/search", payload)
 
 
 def search_objects(
@@ -535,7 +489,7 @@ def search_objects(
 		payload["properties"] = properties
 	if after:
 		payload["after"] = after
-	return _post(f"/crm/objects/2026-09/{object_type}/search", payload)
+	return _post(f"/crm/objects/{_CRM_API_VERSION}/{object_type}/search", payload)
 
 
 @frappe.whitelist()

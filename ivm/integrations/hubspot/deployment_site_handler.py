@@ -1,8 +1,9 @@
 """Fetch and map HubSpot deployment site data for syncing into Frappe.
 
-Provides both batch-fetch helpers (used by deal_handler during full deal
-syncs) and individual webhook handlers for generic webhook subscriptions
-on deployment sites, machines, and bins.
+Provides individual webhook handlers for generic webhook subscriptions on
+deployment sites and machines. Machine counts drive placeholder row
+generation (see _apply_placeholder_machine_counts); per-machine detail
+fetching is not performed here.
 """
 
 from contextlib import contextmanager
@@ -13,14 +14,8 @@ import frappe
 from ivm.deals.constants import TABLE_LABELS
 from ivm.integrations.hubspot import api
 from ivm.integrations.hubspot.constants import (
-	BIN_FIELD_MAP,
-	BIN_TYPE_ID,
 	DEPLOYMENT_SITE_TYPE_ID,
 	HUBSPOT_DEAL_ID_FIELD,
-	MACHINE_FIELD_MAPS,
-	MACHINE_TYPE_TO_CHILD_DOCTYPE,
-	MACHINE_TYPE_TO_CHILD_TABLE,
-	MACHINE_TYPES_WITH_BINS,
 	SITE_COUNT_FIELD_MAP,
 	SITE_FIELD_MAP,
 )
@@ -159,38 +154,10 @@ def sync_machine(
 
 	for site_id in site_ids:
 		enqueue_sync(
-			"ivm.integrations.hubspot.deployment_site_handler.sync_site",
+			f"{sync_site.__module__}.{sync_site.__name__}",
 			DEPLOYMENT_SITE_TYPE_ID,
 			str(site_id),
 			hubspot_site_id=str(site_id),
-		)
-
-
-@retry_via_reenqueue(
-	object_type_id=BIN_TYPE_ID,
-	id_kwarg="hubspot_bin_id",
-)
-def sync_bin(
-	hubspot_bin_id: int | str,
-	attempt: int = 0,
-) -> None:
-	"""Walk bin → machine and enqueue a sync of each associated machine."""
-	set_acting_user()
-	bin_id_str = str(hubspot_bin_id)
-
-	machine_pairs = api.get_bin_machine_ids(bin_id_str)
-
-	if not machine_pairs:
-		frappe.logger(_LOG).warning(f"No machine associated with bin {bin_id_str} — skipping")
-		return
-
-	for machine_type_id, machine_id in machine_pairs:
-		enqueue_sync(
-			"ivm.integrations.hubspot.deployment_site_handler.sync_machine",
-			machine_type_id,
-			str(machine_id),
-			machine_type_id=machine_type_id,
-			hubspot_machine_id=str(machine_id),
 		)
 
 
@@ -239,20 +206,6 @@ def _apply_site_properties(loc: Any, site_properties: dict[str, Any]) -> None:
 	meta = frappe.get_meta("Deployment Location")
 	for key, value in _map_properties(site_properties, SITE_FIELD_MAP, meta).items():
 		loc.set(key, value)
-
-
-def _apply_machine_data(
-	loc: Any,
-	machines: dict[str, list[dict[str, Any]]],
-) -> None:
-	"""Replace all machine child tables on the Deployment Location."""
-	for child_table in set(MACHINE_TYPE_TO_CHILD_TABLE.values()):
-		loc.set(child_table, [])
-
-	for child_table, rows in machines.items():
-		for row in rows:
-			if row:
-				loc.append(child_table, row)
 
 
 def _parse_count(raw_value: Any, hs_property: str) -> int:
@@ -344,72 +297,3 @@ def _upsert_location_from_webhook(
 	frappe.logger(_LOG).info(f"{action} Deployment Location {loc.name} (HubSpot site {hubspot_site_id})")
 
 	return is_new
-
-
-def _fetch_site_machines(site_id: int | str) -> dict[str, list[dict[str, Any]]]:
-	"""Return ``{child_table: [row_dict, ...]}`` for all machine types on a site."""
-	machines: dict[str, list[dict[str, Any]]] = {}
-
-	for machine_type_id, child_table in MACHINE_TYPE_TO_CHILD_TABLE.items():
-		machine_ids: list = []
-		with _log_error(
-			f"failed to fetch {child_table} associations for site {site_id}",
-		):
-			machine_ids = api.get_site_machine_ids(site_id, machine_type_id)
-
-		if not machine_ids:
-			continue
-
-		field_map = MACHINE_FIELD_MAPS.get(machine_type_id, {})
-		child_doctype = MACHINE_TYPE_TO_CHILD_DOCTYPE.get(machine_type_id, "")
-		meta = frappe.get_meta(child_doctype) if child_doctype else None
-		rows: list[dict[str, Any]] = []
-
-		for machine_id in machine_ids:
-			with _log_error(
-				f"failed to fetch machine {machine_id} (type {machine_type_id})",
-			):
-				machine_data = api.get_machine(machine_type_id, machine_id)
-				props = machine_data.get("properties", {})
-				row = _map_properties(props, field_map, meta)
-
-				if machine_type_id in MACHINE_TYPES_WITH_BINS:
-					bins_data = _fetch_machine_bins(machine_type_id, machine_id)
-					if bins_data:
-						row["bins_data"] = frappe.as_json(bins_data)
-
-				rows.append(row)
-
-		if rows:
-			machines[child_table] = rows
-
-	return machines
-
-
-def _fetch_machine_bins(
-	machine_type_id: str,
-	machine_id: int | str,
-) -> list[dict[str, Any]]:
-	"""Fetch bins for a machine, sorted by HubSpot creation time."""
-	bin_ids: list = []
-	with _log_error(f"failed to fetch bin associations for machine {machine_id}"):
-		bin_ids = api.get_machine_bin_ids(machine_type_id, machine_id)
-
-	if not bin_ids:
-		return []
-
-	# Pair each bin with its createdAt timestamp to preserve creation order.
-	bins_with_ts: list[tuple[str, dict[str, Any]]] = []
-
-	for bin_id in bin_ids:
-		with _log_error(f"failed to fetch bin {bin_id} for machine {machine_id}"):
-			bin_data = api.get_bin(bin_id)
-			created_at = bin_data.get("createdAt", "")
-			props = bin_data.get("properties", {})
-			mapped = _map_properties(props, BIN_FIELD_MAP)
-			if mapped:
-				bins_with_ts.append((created_at, mapped))
-
-	bins_with_ts.sort(key=lambda t: t[0])
-
-	return [b for _, b in bins_with_ts]

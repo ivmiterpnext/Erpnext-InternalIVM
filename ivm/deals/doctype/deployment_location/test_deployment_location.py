@@ -1,7 +1,11 @@
 """Integration tests for ivm.deals.doctype.deployment_location.deployment_location"""
 
+import re
+
 import frappe
 from erpnext.tests.utils import ERPNextTestSuite
+
+from ivm.deals.constants import MACHINE_DETAIL_TABLES, TABLE_TO_QUANTITY
 
 
 def _ensure_deal_status(status):
@@ -157,3 +161,32 @@ class TestValidateIntegration(ERPNextTestSuite):
 		self.assertEqual(doc.smartstation_details[0].equipment_type, "")
 		self.assertEqual(doc.smartstation_details[1].equipment_type, "New")
 		self.assertEqual(doc.number_of_machines, 2)
+
+
+class TestJsConstantsStayInSync(ERPNextTestSuite):
+	"""deployment_location.js's header comment claims DL_MACHINE_DETAIL_TABLES and
+	DL_TABLE_TO_QUANTITY are an exact copy of ivm.deals.constants' definitions --
+	this locks that claim in so a future drift fails the suite instead of going
+	unnoticed. Reads the .js file as text (no JS runtime in these tests); if the
+	file is ever restructured enough that these regexes stop matching, update
+	them rather than silently skipping.
+	"""
+
+	def _js_source(self):
+		path = frappe.get_app_path("ivm", "deals", "doctype", "deployment_location", "deployment_location.js")
+		with open(path, encoding="utf-8") as f:
+			return f.read()
+
+	def test_table_list_matches_python_order_and_content(self):
+		js = self._js_source()
+		match = re.search(r"const DL_MACHINE_DETAIL_TABLES = \[(.*?)\];", js, re.S)
+		self.assertIsNotNone(match, "DL_MACHINE_DETAIL_TABLES not found in deployment_location.js")
+		js_tables = re.findall(r'"([a-z_]+)"', match.group(1))
+		self.assertEqual(js_tables, MACHINE_DETAIL_TABLES)
+
+	def test_quantity_map_matches_python(self):
+		js = self._js_source()
+		match = re.search(r"const DL_TABLE_TO_QUANTITY = \{(.*?)\};", js, re.S)
+		self.assertIsNotNone(match, "DL_TABLE_TO_QUANTITY not found in deployment_location.js")
+		pairs = re.findall(r"([a-z_]+):\s*\"([a-z_]+)\"", match.group(1))
+		self.assertEqual(dict(pairs), TABLE_TO_QUANTITY)

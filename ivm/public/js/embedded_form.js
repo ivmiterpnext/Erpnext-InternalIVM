@@ -54,9 +54,10 @@ ivm.EmbeddedForm = class {
 		// Fieldnames that trigger a full re-render when changed (editable mode only).
 		this.rerender_on_change = config.rerender_on_change || [];
 
-		// Custom renderers: map of fieldname → function($container, value, df)
+		// Custom renderers: map of fieldname → function($container, value, df, doc)
 		// When provided, the function is called instead of the default make_control
-		// path, allowing completely custom HTML for specific fields.
+		// path, allowing completely custom HTML for specific fields. doc is the full
+		// embedded_doc row, for renderers that need sibling field values.
 		this.custom_renderers = config.custom_renderers || {};
 
 		// Internal state
@@ -390,7 +391,8 @@ ivm.EmbeddedForm = class {
 			this.custom_renderers[df.fieldname](
 				field_wrapper,
 				this.embedded_doc[df.fieldname],
-				df
+				df,
+				this.embedded_doc
 			);
 			return;
 		}

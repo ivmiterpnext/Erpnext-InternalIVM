@@ -2,7 +2,7 @@ frappe.ui.form.on("Task", {
 	parent_task: function (frm) {
 		cur_frm.clear_table("child_tasks");
 		frappe.call({
-			method: "ivm.api.get_child_tasks",
+			method: "ivm.deployments.event_handlers.task.get_child_tasks",
 			args: {
 				parent_task: frm.doc.parent_task,
 			},

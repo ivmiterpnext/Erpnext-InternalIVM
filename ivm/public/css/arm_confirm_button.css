@@ -1,0 +1,14 @@
+.btn.btn-danger.ivm-armed-confirm {
+	background-color: var(--red-500);
+	color: var(--white);
+}
+
+.btn.btn-danger.ivm-armed-confirm:hover {
+	background-color: var(--red-600);
+	color: var(--white);
+}
+
+.btn.btn-danger.ivm-armed-confirm:active {
+	background-color: var(--red-700);
+	color: var(--white);
+}

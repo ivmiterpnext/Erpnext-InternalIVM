@@ -2,8 +2,6 @@
 Shared constants for the HubSpot integration package.
 """
 
-from ivm.deals.constants import TABLE_TO_DOCTYPE
-
 # Service account for all HubSpot-initiated writes.
 HUBSPOT_USER = "hubspot@ivm.local"
 HUBSPOT_ROLE = "Integration"
@@ -48,16 +46,6 @@ SMARTLOCKER_ASSOCIATION_KEY = "smartlockers"
 SMARTSYNC_ASSOCIATION_KEY = "smartsyncs"
 SMARTVAULT_ASSOCIATION_KEY = "smartvaults"
 SMARTCENTER_ASSOCIATION_KEY = "smartcenters"
-BIN_ASSOCIATION_KEY = "bins"
-
-# Machine types that have bin associations
-MACHINE_TYPES_WITH_BINS = frozenset(
-	{
-		SMARTLOCKER_TYPE_ID,
-		SMARTSYNC_TYPE_ID,
-		SMARTVAULT_TYPE_ID,
-	}
-)
 
 # Maps HubSpot custom object type ID to child table fieldname on Deployment Location.
 MACHINE_TYPE_TO_CHILD_TABLE: dict[str, str] = {
@@ -66,20 +54,6 @@ MACHINE_TYPE_TO_CHILD_TABLE: dict[str, str] = {
 	SMARTSYNC_TYPE_ID: "smartsync_details",
 	SMARTVAULT_TYPE_ID: "smartvault_details",
 	SMARTCENTER_TYPE_ID: "smartcenter_details",
-}
-
-# Maps HubSpot custom object type ID to child table DocType name.
-MACHINE_TYPE_TO_CHILD_DOCTYPE: dict[str, str] = {
-	hs_type: TABLE_TO_DOCTYPE[table_field] for hs_type, table_field in MACHINE_TYPE_TO_CHILD_TABLE.items()
-}
-
-# Machine type to association key suffix (used to build p{portal_id}_{suffix})
-MACHINE_TYPE_TO_ASSOCIATION_KEY: dict[str, str] = {
-	SMARTSTATION_TYPE_ID: SMARTSTATION_ASSOCIATION_KEY,
-	SMARTLOCKER_TYPE_ID: SMARTLOCKER_ASSOCIATION_KEY,
-	SMARTSYNC_TYPE_ID: SMARTSYNC_ASSOCIATION_KEY,
-	SMARTVAULT_TYPE_ID: SMARTVAULT_ASSOCIATION_KEY,
-	SMARTCENTER_TYPE_ID: SMARTCENTER_ASSOCIATION_KEY,
 }
 
 # HubSpot dealstage ID to CRM Deal Status name (value transformation, not a field map)
@@ -354,20 +328,10 @@ MACHINE_FIELD_MAPS: dict[str, dict[str, str]] = {
 	SMARTCENTER_TYPE_ID: SMARTCENTER_FIELD_MAP,
 }
 
-# HubSpot bin property to bin data keys
-BIN_FIELD_MAP: dict[str, str] = {
-	"bin_number": "bin_number",
-	"bin_type": "bin_type",
-	"size": "size",
-}
-
 # HubSpot properties to request for each machine type
 MACHINE_PROPERTIES: dict[str, list[str]] = {
 	type_id: list(field_map.keys()) for type_id, field_map in MACHINE_FIELD_MAPS.items()
 }
-
-BIN_PROPERTIES = list(BIN_FIELD_MAP.keys())
-
 
 # Custom field on FCRM Note, CRM Task, and CRM Call Log for dedup during activity sync.
 HUBSPOT_ENGAGEMENT_ID_FIELD = "custom_hubspot_engagement_id"

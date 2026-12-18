@@ -1,8 +1,40 @@
-.ivm-smart-detail-grid .grid-insert-row,
-.ivm-smart-detail-grid .grid-insert-row-below,
-.ivm-smart-detail-grid .grid-duplicate-row,
-.ivm-smart-detail-grid .grid-append-row {
+/* Bin rows are managed via the custom bins editor (injectBinsEditor in
+   machine_detail_grids.js), not Frappe's default grid row controls. */
+.ivm-machine-detail-grid .grid-insert-row,
+.ivm-machine-detail-grid .grid-insert-row-below,
+.ivm-machine-detail-grid .grid-duplicate-row,
+.ivm-machine-detail-grid .grid-append-row {
   display: none !important;
+}
+
+/* Frappe's normal row rendering sets `flex: 1 0 <width>px` on every column
+   (grid_row.js make_column/make_search_column), so a configured width is only
+   a minimum -- flex-grow: 1 still stretches it to absorb leftover row space,
+   proportionally with every other column, making a configured width
+   unpredictable to reason about. Drag-resize instead sets `flex: 0 0
+   <width>px` (rigid, no grow). Force the same rigid behavior here for every
+   field column -- whichever one is currently last gets flex-grow re-enabled
+   dynamically (see markLastColumnAsGrowing() in machine_detail_grids.js,
+   which injects a more specific per-grid rule that wins over this one). */
+.ivm-machine-detail-grid .grid-static-col[data-fieldname] {
+  flex-grow: 0 !important;
+  /* Flex items default to min-width: auto, which refuses to shrink below the
+     column's own content (here, the <input>'s natural intrinsic width) no
+     matter what flex-basis/width is set. Frappe's own grid.scss uses this
+     same override elsewhere (.col:last-child, .field-area) for the same
+     reason -- without it, a narrow configured width (e.g. 20px) still won't
+     render smaller than the input's default minimum content size. */
+  min-width: 0 !important;
+}
+
+/* With every field column now rigid, the trailing configure-columns (gear)
+   button is the only thing left with flex-grow: 1 -- it still absorbs 100%
+   of any leftover row width, but its icon was rendering at the left edge of
+   that (now possibly wide) box instead of pinned to the true right edge of
+   the row. Anchor it explicitly. */
+.ivm-machine-detail-grid .grid-static-col.pointer {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .ivm-bin-number {

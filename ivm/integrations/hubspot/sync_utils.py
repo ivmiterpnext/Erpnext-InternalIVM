@@ -157,9 +157,14 @@ def retry_via_reenqueue(
 	per-record lock is released. Without this, the lock would be released while
 	the DB transaction is still open, so a second job could acquire the lock and
 	read a pre-commit snapshot. The release sits in a ``finally`` so it still runs
-	if the commit raises. On the retryable-exception path there is deliberately
-	no commit: the lock is already released by the inner ``finally``, and the
-	re-enqueue is the only follow-up.
+	if the commit raises. On the retryable-exception path the wrapper explicitly
+	rolls back instead: it swallows the exception and returns None, which looks
+	like a normal (non-raising) return to Frappe's own job runner
+	(frappe.utils.background_jobs.execute_job), whose own ``else`` branch commits
+	unconditionally whenever the wrapped call doesn't raise. Without an explicit
+	rollback here, that outer commit would silently persist any partial writes
+	``func`` made before hitting the retryable exception, even though this
+	function's own retry is about to re-run ``func`` from scratch.
 	"""
 	if bool(object_type_id) == bool(type_kwarg):
 		raise ValueError("retry_via_reenqueue requires exactly one of object_type_id or type_kwarg")
@@ -191,6 +196,7 @@ def retry_via_reenqueue(
 					except Exception:
 						pass
 			except exceptions as e:
+				frappe.db.rollback(chain=True)
 				if attempt + 1 >= max_attempts:
 					frappe.log_error(
 						title=f"HubSpot sync gave up: {func.__module__}.{func.__name__}",
@@ -222,8 +228,14 @@ def retry_via_reenqueue(
 	return decorator
 
 
-def coerce_value(value: Any, df: Any = None) -> Any:
-	"""Coerce a single HubSpot value based on the target Frappe field type."""
+def coerce_value(value: Any, df: Any = None, log_channel: str = "hubspot") -> Any:
+	"""Coerce a single value based on the target Frappe field type.
+
+	log_channel controls where the invalid-Select-option warning is logged — defaults to
+	"hubspot" since this originated as a HubSpot-sync helper, but it's reused outside that
+	context too (e.g. ivm.deals.doctype.deployment_location.deployment_location), so callers
+	outside HubSpot should pass their own domain's logger channel name.
+	"""
 	if df is None:
 		if isinstance(value, str) and value.lower() in _BOOLEAN_ISH:
 			return 1 if value.lower() in _TRUTHY else 0
@@ -249,8 +261,8 @@ def coerce_value(value: Any, df: Any = None) -> Any:
 		if is_boolean_ish:
 			return ""
 
-		frappe.logger(_LOG).warning(
-			f"HubSpot value '{value}' is not a valid option for "
+		frappe.logger(log_channel).warning(
+			f"Value '{value}' is not a valid option for "
 			f"Select field '{df.fieldname}' (options: {options}) — clearing"
 		)
 		return ""

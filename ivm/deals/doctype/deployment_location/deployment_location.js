@@ -4,8 +4,8 @@ const DL_MACHINE_DETAIL_TABLES = [
 	"smartstation_details",
 	"smartlocker_details",
 	"smartsync_details",
-	"smartvault_details",
 	"smartcenter_details",
+	"smartvault_details",
 ];
 
 const DL_TABLE_TO_QUANTITY = {
@@ -29,7 +29,9 @@ function updateDLQuantities(frm) {
 	if (changed) frm.dirty();
 }
 
-// Register child table add/remove handlers for quantity auto-calc + bins editor
+// Register child table add/remove handlers for quantity auto-calc. SmartLocker/SmartSync/
+// SmartVault's form_render/smartscreen/3d_printed/column_count handlers (bins editor) are
+// registered once in machine_detail_grids.js (shared with Project.js), not duplicated here.
 const DL_CHILD_DOCTYPE_TO_TABLE = {
 	"Deployment SmartStation Details": "smartstation_details",
 	"Deployment SmartLocker Details": "smartlocker_details",
@@ -39,19 +41,10 @@ const DL_CHILD_DOCTYPE_TO_TABLE = {
 };
 
 for (const [dt, table_field] of Object.entries(DL_CHILD_DOCTYPE_TO_TABLE)) {
-	const handlers = {};
-	handlers[table_field + "_add"] = (frm) => updateDLQuantities(frm);
-	handlers[table_field + "_remove"] = (frm) => updateDLQuantities(frm);
-
-	if (
-		dt === "Deployment SmartLocker Details" ||
-		dt === "Deployment SmartSync Details" ||
-		dt === "Deployment SmartVault Details"
-	) {
-		handlers.form_render = (frm, cdt, cdn) => injectBinsEditor(frm, cdt, cdn);
-	}
-
-	frappe.ui.form.on(dt, handlers);
+	frappe.ui.form.on(dt, {
+		[`${table_field}_add`]: (frm) => updateDLQuantities(frm),
+		[`${table_field}_remove`]: (frm) => updateDLQuantities(frm),
+	});
 }
 
 frappe.ui.form.on("Deployment Location", {

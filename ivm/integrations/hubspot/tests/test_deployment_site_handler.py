@@ -16,7 +16,6 @@ from ivm.integrations.hubspot.deployment_site_handler import (
 	_resolve_deal_for_site,
 	_sync_site_core,
 	_upsert_location_from_webhook,
-	sync_bin,
 	sync_machine,
 	sync_site,
 )
@@ -346,24 +345,20 @@ class TestSyncSiteCore(FrappeTestCase):
 		"""Fetches site data (properties + count props), upserts location, never fetches per-unit machines"""
 		with patch("ivm.integrations.hubspot.deployment_site_handler.api.get_custom_object") as mock_get_obj:
 			with patch(
-				"ivm.integrations.hubspot.deployment_site_handler._fetch_site_machines"
-			) as mock_fetch_machines:
-				with patch(
-					"ivm.integrations.hubspot.deployment_site_handler._upsert_location_from_webhook"
-				) as mock_upsert:
-					with patch("ivm.integrations.hubspot.deployment_site_handler.frappe.logger"):
-						mock_get_obj.return_value = {"properties": {"site_location_name": "Site A"}}
-						mock_upsert.return_value = False  # Not new
+				"ivm.integrations.hubspot.deployment_site_handler._upsert_location_from_webhook"
+			) as mock_upsert:
+				with patch("ivm.integrations.hubspot.deployment_site_handler.frappe.logger"):
+					mock_get_obj.return_value = {"properties": {"site_location_name": "Site A"}}
+					mock_upsert.return_value = False  # Not new
 
-						_sync_site_core("site-456", "Deal-001", trigger_deal_sync=True)
+					_sync_site_core("site-456", "Deal-001", trigger_deal_sync=True)
 
-						mock_get_obj.assert_called_once()
-						mock_fetch_machines.assert_not_called()
-						mock_upsert.assert_called_once_with(
-							"Deal-001",
-							"site-456",
-							{"site_location_name": "Site A"},
-						)
+					mock_get_obj.assert_called_once()
+					mock_upsert.assert_called_once_with(
+						"Deal-001",
+						"site-456",
+						{"site_location_name": "Site A"},
+					)
 
 	def test_new_location_with_trigger_enqueues_deal_sync(self):
 		"""New location created + trigger_deal_sync=True -> enqueues deal sync"""
@@ -558,65 +553,6 @@ class TestApplyPlaceholderMachineCounts(FrappeTestCase):
 			self.assertEqual(loc.rows(child_table), [])
 
 
-class TestSyncSiteCoreCountPlaceholders(FrappeTestCase):
-	"""End-to-end: _sync_site_core builds placeholder rows from count props, not per-unit machines"""
-
-	def test_count_props_drive_rows_and_machine_fetching_is_bypassed(self):
-		site_props = {
-			"site_location_name": "Site A",
-			"smartstation_count": 2,
-			"smartlocker_count": "1",
-			"smartsync_count": "",
-			"smartvault_count": 0,
-			"smartcenter_count": 1,
-		}
-		fake_loc = _FakeLocation()
-
-		with (
-			patch(
-				"ivm.integrations.hubspot.deployment_site_handler.api.get_custom_object",
-				return_value={"properties": site_props},
-			) as mock_get_obj,
-			patch(
-				"ivm.integrations.hubspot.deployment_site_handler._fetch_site_machines"
-			) as mock_fetch_machines,
-			patch(
-				"ivm.integrations.hubspot.deployment_site_handler._apply_machine_data"
-			) as mock_apply_machines,
-			patch("ivm.integrations.hubspot.deployment_site_handler._apply_site_properties"),
-			patch("ivm.integrations.hubspot.deployment_site_handler.frappe.db.get_value", return_value=None),
-			patch("ivm.integrations.hubspot.deployment_site_handler.frappe.new_doc", return_value=fake_loc),
-			patch("ivm.integrations.hubspot.deployment_site_handler.frappe.logger"),
-		):
-			_sync_site_core("site-456", "Deal-001", trigger_deal_sync=False)
-
-		# Count properties requested alongside the existing site properties
-		requested = mock_get_obj.call_args.kwargs["properties"]
-		for hs_property in SITE_COUNT_FIELD_MAP:
-			self.assertIn(hs_property, requested)
-
-		# Per-unit machine fetch/apply path is dead code now
-		mock_fetch_machines.assert_not_called()
-		mock_apply_machines.assert_not_called()
-
-		# Placeholder rows generated from counts
-		self.assertEqual(
-			[r["machine_name"] for r in fake_loc.rows("smartstation_details")],
-			[f"{TABLE_LABELS['smartstation_details']} {i}" for i in (1, 2)],
-		)
-		self.assertEqual(
-			[r["machine_name"] for r in fake_loc.rows("smartlocker_details")],
-			[f"{TABLE_LABELS['smartlocker_details']} 1"],
-		)
-		self.assertEqual(fake_loc.rows("smartsync_details"), [])
-		self.assertEqual(fake_loc.rows("smartvault_details"), [])
-		self.assertEqual(
-			[r["machine_name"] for r in fake_loc.rows("smartcenter_details")],
-			[f"{TABLE_LABELS['smartcenter_details']} 1"],
-		)
-		fake_loc.insert.assert_called_once_with(ignore_permissions=True)
-
-
 class TestSyncMachine(FrappeTestCase):
 	"""sync_machine function"""
 
@@ -651,48 +587,5 @@ class TestSyncMachine(FrappeTestCase):
 						mock_get_sites.return_value = []
 
 						sync_machine(machine_type_id="2-230236986", hubspot_machine_id="m-1")
-
-						mock_enqueue.assert_not_called()
-
-
-class TestSyncBin(FrappeTestCase):
-	"""sync_bin function"""
-
-	def test_enqueues_sync_machine_for_each_pair(self):
-		"""Bin linked to 2 machines -> enqueues sync_machine for each"""
-		with patch("ivm.integrations.hubspot.deployment_site_handler.set_acting_user"):
-			with patch(
-				"ivm.integrations.hubspot.deployment_site_handler.api.get_bin_machine_ids"
-			) as mock_get_machines:
-				with patch("ivm.integrations.hubspot.deployment_site_handler.enqueue_sync") as mock_enqueue:
-					mock_get_machines.return_value = [
-						("2-230236986", "m-1"),
-						("2-230363982", "m-2"),
-					]
-
-					sync_bin(hubspot_bin_id="bin-1")
-
-					self.assertEqual(mock_enqueue.call_count, 2)
-					calls = mock_enqueue.call_args_list
-					# First call
-					self.assertTrue(calls[0][0][0].endswith(".sync_machine"))
-					self.assertEqual(calls[0][1]["machine_type_id"], "2-230236986")
-					self.assertEqual(calls[0][1]["hubspot_machine_id"], "m-1")
-					# Second call
-					self.assertTrue(calls[1][0][0].endswith(".sync_machine"))
-					self.assertEqual(calls[1][1]["machine_type_id"], "2-230363982")
-					self.assertEqual(calls[1][1]["hubspot_machine_id"], "m-2")
-
-	def test_no_machines_logs_warning_and_returns(self):
-		"""Bin linked to no machines -> logs warning, no enqueue"""
-		with patch("ivm.integrations.hubspot.deployment_site_handler.set_acting_user"):
-			with patch(
-				"ivm.integrations.hubspot.deployment_site_handler.api.get_bin_machine_ids"
-			) as mock_get_machines:
-				with patch("ivm.integrations.hubspot.deployment_site_handler.enqueue_sync") as mock_enqueue:
-					with patch("ivm.integrations.hubspot.deployment_site_handler.frappe.logger"):
-						mock_get_machines.return_value = []
-
-						sync_bin(hubspot_bin_id="bin-1")
 
 						mock_enqueue.assert_not_called()

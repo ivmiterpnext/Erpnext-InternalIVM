@@ -227,8 +227,11 @@ class TestRetryViaReenqueueLock(FrappeTestCase):
 		self.assertEqual(result, "success")
 		self.assertEqual(call_log, ["commit", "release"])
 
-	def test_no_commit_on_retryable_exception(self):
-		"""A retryable exception skips the commit; only the re-enqueue path runs."""
+	def test_rolls_back_on_retryable_exception(self):
+		"""A retryable exception explicitly rolls back rather than just skipping the
+		commit -- otherwise Frappe's own execute_job() would commit on the wrapper's
+		normal (non-raising) return, since retry_via_reenqueue swallows the exception
+		internally instead of letting it propagate."""
 
 		@retry_via_reenqueue(object_type_id="0-3", id_kwarg="deal_id")
 		def stub_func(deal_id: str, attempt: int = 0) -> None:
@@ -242,6 +245,7 @@ class TestRetryViaReenqueueLock(FrappeTestCase):
 
 			with (
 				patch("ivm.integrations.hubspot.sync_utils.frappe.db.commit") as mock_commit,
+				patch("ivm.integrations.hubspot.sync_utils.frappe.db.rollback") as mock_rollback,
 				patch("ivm.integrations.hubspot.sync_utils.enqueue_sync") as mock_enqueue,
 				patch("ivm.integrations.hubspot.sync_utils.time.sleep"),
 			):
@@ -249,6 +253,7 @@ class TestRetryViaReenqueueLock(FrappeTestCase):
 
 		self.assertIsNone(result)
 		mock_commit.assert_not_called()
+		mock_rollback.assert_called_once_with(chain=True)
 		mock_enqueue.assert_called_once()
 
 	def test_lock_released_after_exception(self):

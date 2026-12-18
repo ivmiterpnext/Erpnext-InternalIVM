@@ -1,0 +1,107 @@
+import frappe
+from frappe.model.document import Document
+
+MAX_RFID_SETTINGS_ROWS = 5
+STAGED_CLOSE_REASONS = ("Shipping Request", "Technician Supply")
+
+
+def is_build_request(request_reason: str | None) -> bool:
+	return (request_reason or "").startswith("Build")
+
+
+class WarehouseRequest(Document):
+	def validate(self):
+		self._validate_rfid_settings()
+		self._validate_non_inventory_shipment()
+		self._validate_crated_status()
+		self._validate_closed_status()
+
+	def _validate_rfid_settings(self):
+		if len(self.rfid_settings or []) > MAX_RFID_SETTINGS_ROWS:
+			frappe.throw(f"You can only add up to {MAX_RFID_SETTINGS_ROWS} RFID Settings rows.")
+
+	def _validate_non_inventory_shipment(self):
+		if self.non_inventory_shipment and self.pick_list:
+			frappe.throw(
+				"Cannot mark this Warehouse Request as a Non-Inventory Shipment because a Pick List already exists. Reset the Pick List first."
+			)
+
+	def _validate_crated_status(self):
+		if self.status != "Crated - Ready to Ship":
+			return
+		if not is_build_request(self.request_reason):
+			return
+
+		if not self.pick_list:
+			frappe.throw(
+				"Cannot set status to 'Crated - Ready to Ship' without a Pick List. "
+				"Please complete the picking process first."
+			)
+
+		stock_entry = frappe.db.get_value(
+			"Stock Entry",
+			{"pick_list": self.pick_list, "docstatus": ["!=", 2]},
+			["name", "docstatus"],
+			as_dict=True,
+		)
+
+		if not stock_entry:
+			frappe.throw(
+				"Cannot set status to 'Crated - Ready to Ship' — no Stock Entry "
+				"exists for this Build's Pick List."
+			)
+
+		if stock_entry.docstatus != 1:
+			frappe.throw(
+				"Cannot set status to 'Crated - Ready to Ship' — Stock Entry "
+				f'<a href="/app/stock-entry/{stock_entry.name}">{stock_entry.name}</a> '
+				"is still in draft. Please submit it first so "
+				"that items are transferred to the WIP warehouse."
+			)
+
+	def _validate_closed_status(self):
+		if self.status != "Closed" or self.request_reason not in STAGED_CLOSE_REASONS:
+			return
+		if self.non_inventory_shipment:
+			return
+
+		if not self.pick_list:
+			frappe.throw(
+				f"Cannot close this {self.request_reason} without a Pick List. "
+				"Please complete the picking process first."
+			)
+
+		stock_entry = frappe.db.get_value(
+			"Stock Entry",
+			{
+				"custom_warehouse_request": self.name,
+				"stock_entry_type": "Material Transfer",
+				"docstatus": ["!=", 2],
+			},
+			["name", "docstatus"],
+			as_dict=True,
+		)
+
+		if not stock_entry:
+			frappe.throw(
+				f"Cannot close this {self.request_reason} — no Stock Entry (Material Transfer) "
+				"is linked to it. Please submit the material transfer first."
+			)
+
+		if stock_entry.docstatus != 1:
+			frappe.throw(
+				f"Cannot close this {self.request_reason} — Stock Entry "
+				f'<a href="/app/stock-entry/{stock_entry.name}">{stock_entry.name}</a> '
+				"is still in draft. Please submit it first."
+			)
+
+	def on_update(self):
+		old_doc = self.get_doc_before_save()
+		if not old_doc:
+			return
+
+		status_changed_to_closed = old_doc.status != "Closed" and self.status == "Closed"
+		if status_changed_to_closed and self.request_reason in STAGED_CLOSE_REASONS:
+			from ivm.warehouse.services.delivery_note import _create_and_submit_delivery_note
+
+			_create_and_submit_delivery_note(self.name)

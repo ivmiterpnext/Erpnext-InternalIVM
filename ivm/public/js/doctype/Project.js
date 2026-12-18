@@ -1,18 +1,113 @@
-const PROJECT_MACHINE_DETAIL_TABLES = [
-	"custom_deployment_smartlocker_details",
-	"custom_deployment_smartstation_details",
-	"custom_deployment_smartsync_details",
-	"custom_deployment_smartvault_details",
+const EQUIPMENT_DETAIL_TABLES = [
+	{
+		table: "custom_deployment_smartstation_details",
+		doctype: "Deployment SmartStation Details",
+		label: "SmartStation",
+		buttonLabel: __("Generate SmartStation Build Requests"),
+		precheck: (frm) => {
+			if (
+				!frm.doc.planogram_approved_date ||
+				!frm.doc.custom_planogram_approved_by ||
+				!frm.doc.custom_label_file_created
+			) {
+				frappe.msgprint(
+					__(
+						"Planogram must be approved and Label File must be created before generating SmartStation Build requests."
+					)
+				);
+				return false;
+			}
+			return true;
+		},
+	},
+	{
+		table: "custom_deployment_smartlocker_details",
+		doctype: "Deployment SmartLocker Details",
+		label: "SmartLocker",
+		buttonLabel: __("Generate SmartLocker Build Requests"),
+		precheck: (frm) => {
+			if (
+				!frm.doc.locker_configuration_approved_date ||
+				!frm.doc.custom_locker_configuration_approved_by
+			) {
+				frappe.msgprint(
+					__(
+						"Locker Configuration must be approved before generating SmartLocker Build requests."
+					)
+				);
+				return false;
+			}
+			return true;
+		},
+	},
+	{
+		table: "custom_deployment_smartsync_details",
+		doctype: "Deployment SmartSync Details",
+		label: "SmartSync",
+		buttonLabel: __("Generate SmartSync Build Requests"),
+		precheck: (frm) => {
+			if (
+				!frm.doc.locker_configuration_approved_date ||
+				!frm.doc.custom_locker_configuration_approved_by
+			) {
+				frappe.msgprint(
+					__(
+						"Locker Configuration must be approved before generating SmartSync Build requests."
+					)
+				);
+				return false;
+			}
+			return true;
+		},
+	},
+	{
+		table: "custom_deployment_smartvault_details",
+		doctype: "Deployment SmartVault Details",
+		label: "SmartVault",
+		buttonLabel: __("Generate SmartVault Build Requests"),
+		precheck: (frm) => {
+			if (
+				!frm.doc.vault_configuration_approved_date ||
+				!frm.doc.custom_vault_configuration_approved_by
+			) {
+				frappe.msgprint(
+					__(
+						"Vault Configuration must be approved before generating SmartVault Build requests."
+					)
+				);
+				return false;
+			}
+			return true;
+		},
+	},
+	{
+		table: "custom_deployment_smartcenter_details",
+		doctype: "Deployment SmartCenter Details",
+		label: "SmartCenter",
+		buttonLabel: __("Generate SmartCenter Build Requests"),
+		precheck: (frm) => {
+			if (
+				!frm.doc.kiosk_configuration_approved_date ||
+				!frm.doc.custom_kiosk_configuration_approved_by
+			) {
+				frappe.msgprint(
+					__(
+						"Kiosk Configuration must be approved before generating SmartCenter Build requests."
+					)
+				);
+				return false;
+			}
+			return true;
+		},
+	},
 ];
 
+const PROJECT_MACHINE_DETAIL_TABLES = EQUIPMENT_DETAIL_TABLES.map((t) => t.table);
+
 // All machine detail tables that carry a per-row icorp_client_id (includes SmartCenter).
-const ICORP_CLIENT_DETAIL_TABLES = {
-	custom_deployment_smartstation_details: "Deployment SmartStation Details",
-	custom_deployment_smartlocker_details: "Deployment SmartLocker Details",
-	custom_deployment_smartsync_details: "Deployment SmartSync Details",
-	custom_deployment_smartvault_details: "Deployment SmartVault Details",
-	custom_deployment_smartcenter_details: "Deployment SmartCenter Details",
-};
+const ICORP_CLIENT_DETAIL_TABLES = Object.fromEntries(
+	EQUIPMENT_DETAIL_TABLES.map((t) => [t.table, t.doctype])
+);
 
 // New rows default to the Project's selected iCorp client.
 Object.entries(ICORP_CLIENT_DETAIL_TABLES).forEach(([table, child_doctype]) => {
@@ -25,23 +120,24 @@ Object.entries(ICORP_CLIENT_DETAIL_TABLES).forEach(([table, child_doctype]) => {
 	});
 });
 
-frappe.ui.form.on("Deployment SmartLocker Details", {
-	form_render: (frm, cdt, cdn) => injectBinsEditor(frm, cdt, cdn),
-});
-
-frappe.ui.form.on("Deployment SmartSync Details", {
-	form_render: (frm, cdt, cdn) => injectBinsEditor(frm, cdt, cdn),
-});
-
-frappe.ui.form.on("Deployment SmartVault Details", {
-	form_render: (frm, cdt, cdn) => injectBinsEditor(frm, cdt, cdn),
-});
+// SmartLocker/SmartSync/SmartVault form_render/smartscreen/3d_printed/column_count handlers
+// are registered once in machine_detail_grids.js (shared with deployment_location.js), not
+// duplicated here — see force3dImpliesSmartscreen there for why.
 
 frappe.ui.form.on("Project", {
 	refresh: function (frm) {
 		frm._prev_status = frm.doc.status;
 		frm._prev_icorp_client_id = frm.doc.icorp_client_id;
 		setupMachineDetailGrids(frm, PROJECT_MACHINE_DETAIL_TABLES);
+		EQUIPMENT_DETAIL_TABLES.forEach(({ table, buttonLabel, precheck, label }) => {
+			const grid = frm.fields_dict[table] && frm.fields_dict[table].grid;
+			if (!grid) return;
+			const $btn = grid.add_custom_button(buttonLabel, () => {
+				if (!precheck(frm)) return;
+				_generate_build_requests(frm, table, label);
+			});
+			$btn.insertAfter(grid.wrapper.find(".grid-add-row"));
+		});
 		const smartstation_grid = frm.fields_dict.custom_deployment_smartstation_details.grid;
 		smartstation_grid.get_field("card_reader_type").get_query = () => ({
 			filters: { enabled: 1 },
@@ -167,87 +263,35 @@ frappe.ui.form.on("Project", {
 		validateUniqueMachineNames(frm, PROJECT_MACHINE_DETAIL_TABLES);
 	},
 
-	custom_generate_smartstation_build_requests: function (frm) {
-		if (
-			!frm.doc.planogram_approved_date ||
-			!frm.doc.custom_planogram_approved_by ||
-			!frm.doc.custom_label_file_created
-		) {
-			frappe.msgprint(
-				__(
-					"Planogram must be approved and Label File must be created before generating SmartStation Build requests."
-				)
-			);
-			return;
-		}
-		_generate_build_requests(frm, "custom_deployment_smartstation_details", "SmartStation");
-	},
+	custom_sync_machine_numbers: function (frm) {
+		const sync = () => {
+			const names = [];
+			EQUIPMENT_DETAIL_TABLES.forEach(({ table }) => {
+				(frm.doc[table] || []).forEach((row) => {
+					if (row.machine_name) names.push(row.machine_name);
+				});
+			});
+			frm.set_value("machine_names", names.join(", "));
+		};
 
-	custom_generate_smartlocker_build_requests: function (frm) {
-		if (
-			!frm.doc.locker_configuration_approved_date ||
-			!frm.doc.custom_locker_configuration_approved_by
-		) {
-			frappe.msgprint(
-				__(
-					"Locker Configuration must be approved before generating SmartLocker Build requests."
-				)
-			);
+		if (!frm.doc.machine_names) {
+			sync();
 			return;
 		}
-		_generate_build_requests(frm, "custom_deployment_smartlocker_details", "SmartLocker");
-	},
 
-	custom_generate_smartsync_build_requests: function (frm) {
-		if (
-			!frm.doc.locker_configuration_approved_date ||
-			!frm.doc.custom_locker_configuration_approved_by
-		) {
-			frappe.msgprint(
-				__(
-					"Locker Configuration must be approved before generating SmartSync Build requests."
-				)
-			);
-			return;
-		}
-		_generate_build_requests(frm, "custom_deployment_smartsync_details", "SmartSync");
-	},
-
-	custom_generate_smartvault_build_requests: function (frm) {
-		if (
-			!frm.doc.vault_configuration_approved_date ||
-			!frm.doc.custom_vault_configuration_approved_by
-		) {
-			frappe.msgprint(
-				__(
-					"Vault Configuration must be approved before generating SmartVault Build requests."
-				)
-			);
-			return;
-		}
-		_generate_build_requests(frm, "custom_deployment_smartvault_details", "SmartVault");
-	},
-
-	custom_generate_smartcenter_build_requests: function (frm) {
-		if (
-			!frm.doc.kiosk_configuration_approved_date ||
-			!frm.doc.custom_kiosk_configuration_approved_by
-		) {
-			frappe.msgprint(
-				__(
-					"Kiosk Configuration must be approved before generating SmartCenter Build requests."
-				)
-			);
-			return;
-		}
-		_generate_build_requests(frm, "custom_deployment_smartcenter_details", "SmartCenter");
+		frappe.confirm(
+			__(
+				"This will overwrite the Machine Names field with the machine names currently entered in the Equipment tab below. Continue?"
+			),
+			sync
+		);
 	},
 });
 
 function loadConnectivityTypeOptions(frm) {
 	if (!frm.doc.connectivity_type) return;
 	frappe.call({
-		method: "ivm.api.get_connectivity_type_record",
+		method: "ivm.deployments.doctype.connectivity_type.connectivity_type.get_connectivity_type_record",
 		args: { record_name: frm.doc.connectivity_type },
 		callback: function (r) {
 			if (r.message && r.message.cell_carrier) {
@@ -430,7 +474,7 @@ function _generate_build_requests(frm, detail_table, label) {
 	}
 	const rows = frm.doc[detail_table] || [];
 	if (!rows.length) {
-		frappe.msgprint(__(`No ${label} rows found on this deployment.`));
+		frappe.msgprint(__("No {0} rows found on this deployment.", [label]));
 		return;
 	}
 
@@ -441,22 +485,35 @@ function _generate_build_requests(frm, detail_table, label) {
 			detail_table: detail_table,
 		},
 		freeze: true,
-		freeze_message: __(`Creating ${label} Build Requests...`),
+		freeze_message: __("Creating {0} Build Requests...", [label]),
 		callback: function (r) {
 			if (!r.exc && r.message) {
-				const { created, skipped, failed } = r.message;
+				const { created, skipped, failed, missing_bin_numbers, not_full } = r.message;
 
-				if (failed && failed.length) {
+				const failureGroups = [
+					[missing_bin_numbers, __("Storage bins with no bin number assigned:")],
+					[not_full, __("Columns that aren't completely full:")],
+					[failed, __("Not found in iCorp:")],
+				].filter(([list]) => list && list.length);
+
+				if (failureGroups.length) {
 					frappe.msgprint({
 						title: __("Could not generate build requests"),
 						message:
-							__(
-								"The following machines were not found in iCorp. " +
-									"Please ensure the records are created before generating build requests:"
-							) +
-							"<ul>" +
-							failed.map((n) => `<li><strong>${n}</strong></li>`).join("") +
-							"</ul>",
+							__("Fix the following before generating build requests:") +
+							failureGroups
+								.map(
+									([list, heading]) =>
+										`<div>${heading}</div><ul>${list
+											.map(
+												(n) =>
+													`<li><strong>${frappe.utils.escape_html(
+														n
+													)}</strong></li>`
+											)
+											.join("")}</ul>`
+								)
+								.join(""),
 						indicator: "red",
 					});
 					return;
@@ -467,9 +524,9 @@ function _generate_build_requests(frm, detail_table, label) {
 					frappe.show_alert(
 						{
 							message:
-								__(`Created ${created.length} ${label} Build Request(s).`) +
+								__("Created {0} {1} Build Request(s).", [created.length, label]) +
 								(skipped
-									? __(" " + skipped + " already existed and were skipped.")
+									? __(" {0} already existed and were skipped.", [skipped])
 									: ""),
 							indicator: "green",
 						},
@@ -478,7 +535,7 @@ function _generate_build_requests(frm, detail_table, label) {
 				} else {
 					frappe.msgprint({
 						title: __("Already Created"),
-						message: __(`All ${label} Build Requests have already been created.`),
+						message: __("All {0} Build Requests have already been created.", [label]),
 						indicator: "orange",
 					});
 				}

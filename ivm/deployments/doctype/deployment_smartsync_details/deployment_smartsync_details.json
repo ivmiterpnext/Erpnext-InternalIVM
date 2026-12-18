@@ -11,6 +11,7 @@
   "machine_name",
   "icorp_client_id",
   "3d_printed",
+  "column_count",
   "smartscreen",
   "workflow",
   "serial_validation",
@@ -72,6 +73,15 @@
     "fieldname": "3d_printed",
     "fieldtype": "Check",
     "label": "3D Printed"
+   },
+   {
+    "fieldname": "column_count",
+    "fieldtype": "Select",
+    "label": "Column Count",
+    "options": "1\n2\n3",
+    "default": "1",
+    "reqd": 1,
+    "in_list_view": 1
    },
   {
    "fieldname": "bins_data",

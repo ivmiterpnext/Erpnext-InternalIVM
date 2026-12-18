@@ -11,7 +11,7 @@ from ivm.warehouse.services.delivery_note import (
 	_create_and_submit_delivery_note,
 	create_delivery_note_from_warehouse_request,
 )
-from ivm.warehouse.services.pick_list import add_item_to_pick_list, create_pick_list
+from ivm.warehouse.services.pick_list import create_pick_list, set_item_bay_quantities
 
 COMPANY = "_Test Company"
 WAREHOUSE = "_Test Warehouse - _TC"
@@ -89,7 +89,7 @@ def _make_build_wr_with_submitted_stock_entry(customer=None):
 	_seed_stock(item.name)
 
 	pl_name = create_pick_list(COMPANY)
-	add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+	set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 	wr = _make_warehouse_request(
 		request_reason="Build Machine",
@@ -131,7 +131,7 @@ class TestCreateDeliveryNoteNormalFlow(ERPNextTestSuite):
 		_seed_stock(item.name)
 
 		pl_name = create_pick_list(COMPANY)
-		add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+		set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 		wr = _make_warehouse_request(customer=customer.name)
 
@@ -168,7 +168,7 @@ class TestCreateDeliveryNoteNormalFlow(ERPNextTestSuite):
 		_seed_stock(item.name)
 
 		pl_name = create_pick_list(COMPANY)
-		add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+		set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 		wr = _make_warehouse_request(customer=customer.name)
 
@@ -206,7 +206,7 @@ class TestCreateDeliveryNoteExistingDN(ERPNextTestSuite):
 		_seed_stock(item.name)
 
 		pl_name = create_pick_list(COMPANY)
-		add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+		set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 		wr = _make_warehouse_request(customer=customer.name)
 
@@ -237,7 +237,7 @@ class TestCreateDeliveryNoteExistingDN(ERPNextTestSuite):
 		_seed_stock(item.name)
 
 		pl_name = create_pick_list(COMPANY)
-		add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+		set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 		wr = _make_warehouse_request(customer=customer.name)
 
@@ -406,7 +406,7 @@ class TestCreateDeliveryNoteNoCustomer(ERPNextTestSuite):
 		_seed_stock(item.name)
 
 		pl_name = create_pick_list(COMPANY)
-		add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+		set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 		wr = _make_warehouse_request(customer=None)
 
@@ -443,7 +443,7 @@ class TestCreateDeliveryNoteCompanyResolution(ERPNextTestSuite):
 		_seed_stock(item.name)
 
 		pl_name = create_pick_list(COMPANY)
-		add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+		set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 		wr = _make_warehouse_request(customer=customer.name)
 
@@ -499,7 +499,7 @@ class TestCreateDeliveryNoteUserElevation(ERPNextTestSuite):
 		_seed_stock(item.name)
 
 		pl_name = create_pick_list(COMPANY)
-		add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+		set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 		wr = _make_warehouse_request(customer=customer.name)
 
@@ -534,7 +534,7 @@ class TestCreateDeliveryNoteUserElevation(ERPNextTestSuite):
 		_seed_stock(item.name)
 
 		pl_name = create_pick_list(COMPANY)
-		add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+		set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 		wr = _make_warehouse_request(customer=customer.name)
 
@@ -567,7 +567,7 @@ class TestCreateDeliveryNoteUserElevation(ERPNextTestSuite):
 		_seed_stock(item.name)
 
 		pl_name = create_pick_list(COMPANY)
-		add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+		set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 		wr = _make_warehouse_request(customer=customer.name)
 
@@ -633,7 +633,7 @@ class TestCreateDeliveryNoteFromWarehouseRequestPermissionGate(ERPNextTestSuite)
 		_seed_stock(item.name)
 
 		pl_name = create_pick_list(COMPANY)
-		add_item_to_pick_list(pl_name, item.name, WAREHOUSE, 5)
+		set_item_bay_quantities(pl_name, item.name, {WAREHOUSE: 5})
 
 		wr = _make_warehouse_request(customer=customer.name)
 

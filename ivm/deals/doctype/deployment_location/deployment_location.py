@@ -8,6 +8,7 @@ import frappe
 from frappe.model.document import Document
 
 from ivm.deals.constants import TABLE_LABELS, TABLE_TO_QUANTITY
+from ivm.deployments.services import bins
 from ivm.integrations.hubspot.sync_utils import coerce_value
 
 
@@ -18,6 +19,7 @@ class DeploymentLocation(Document):
 		self._sanitise_child_select_fields()
 		self._update_device_quantities()
 		self._validate_unique_machine_names()
+		self._enforce_column_rows()
 
 	def _sanitise_child_select_fields(self) -> None:
 		"""Coerce invalid Select values on child table rows before Frappe validates them."""
@@ -38,7 +40,7 @@ class DeploymentLocation(Document):
 					if value is None or value == "":
 						continue
 
-					coerced = coerce_value(value, df)
+					coerced = coerce_value(value, df, log_channel="deployments")
 					if coerced != value:
 						row.set(df.fieldname, coerced)
 
@@ -68,3 +70,10 @@ class DeploymentLocation(Document):
 					)
 
 				seen[name] = row.idx
+
+	def _enforce_column_rows(self) -> None:
+		"""Apply the implied-SmartScreen rule and enforce bin height limits on every
+		SmartLocker/SmartSync/SmartVault row."""
+
+		table_fields = ("smartlocker_details", "smartsync_details", "smartvault_details")
+		bins.enforce_column_rows(self, {t: TABLE_LABELS[t] for t in table_fields})

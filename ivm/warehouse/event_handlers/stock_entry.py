@@ -1,42 +1,24 @@
 import frappe
 from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
 
+from ivm.warehouse.doctype.warehouse_request.warehouse_request import is_build_request
 from ivm.warehouse.services.delivery_note import AUTOMATION_USER
 
 
 def validate(doc, method=None):
-	"""Reject Stock Entries linked to a Warehouse Request with the wrong type.
+	"""Reject Stock Entries linked to a Warehouse Request unless they are Material Transfers.
 
-	custom_warehouse_request is only meaningful when paired with the correct type
-	for that request's reason:
-	  - "Technician Supply" -> must be a Material Issue (items permanently leave
-	    inventory, no target warehouse -- see ivm.warehouse.services.pick_list.submit_pick_list).
-	  - everything else (Build*, Shipping Request, etc.) -> must be a Material
-	    Transfer -- that's the only type get_stock_entry_items_from_warehouse_request()
-	    recognizes when sourcing a Delivery Note's line items. Any other type left
-	    linked here would pass Warehouse Request's own close-validation (which only
-	    checks docstatus, not type) while silently producing zero shippable items.
+	Requests only ever stage stock with a Material Transfer (the only type
+	get_stock_entry_items_from_warehouse_request() reads); closing them creates a Delivery Note.
 	"""
-	if not doc.custom_warehouse_request:
+	if not doc.custom_warehouse_request or doc.stock_entry_type == "Material Transfer":
 		return
 
-	request_reason = frappe.db.get_value("Warehouse Request", doc.custom_warehouse_request, "request_reason")
-
-	if request_reason == "Technician Supply":
-		if doc.stock_entry_type != "Material Issue":
-			frappe.throw(
-				f"Stock Entry linked to Warehouse Request {doc.custom_warehouse_request} "
-				f'(Technician Supply) must be a "Material Issue" (got "{doc.stock_entry_type}"). '
-				"Clear the Warehouse Request link if this entry is not part of that request."
-			)
-		return
-
-	if doc.stock_entry_type != "Material Transfer":
-		frappe.throw(
-			f"Stock Entry linked to Warehouse Request {doc.custom_warehouse_request} "
-			f'must be a "Material Transfer" (got "{doc.stock_entry_type}"). '
-			"Clear the Warehouse Request link if this entry is not part of that shipment/build."
-		)
+	frappe.throw(
+		f"Stock Entry linked to Warehouse Request {doc.custom_warehouse_request} "
+		f'must be a "Material Transfer" (got "{doc.stock_entry_type}"). '
+		"Clear the Warehouse Request link if this entry is not part of that request."
+	)
 
 
 def after_insert(doc, method=None):
@@ -47,9 +29,7 @@ def after_insert(doc, method=None):
 	wr_name = doc.custom_warehouse_request
 	request_reason = frappe.db.get_value("Warehouse Request", wr_name, "request_reason")
 
-	if not request_reason:
-		return
-	if request_reason != "Shipping Request" and not request_reason.startswith("Build"):
+	if request_reason != "Shipping Request" and not is_build_request(request_reason):
 		return
 
 	stock_managers = frappe.get_all(
@@ -98,9 +78,7 @@ def on_submit(doc, method=None):
 	wr_name = doc.custom_warehouse_request
 	request_reason = frappe.db.get_value("Warehouse Request", wr_name, "request_reason")
 
-	if not request_reason:
-		return
-	if request_reason != "Shipping Request" and not request_reason.startswith("Build"):
+	if request_reason != "Shipping Request" and not is_build_request(request_reason):
 		return
 
 	assignees = frappe.get_all(

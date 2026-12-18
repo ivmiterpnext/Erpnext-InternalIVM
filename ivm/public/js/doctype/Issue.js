@@ -14,7 +14,7 @@ frappe.ui.form.on("Issue", {
 			frm.set_value("case_reason", "--None--");
 			frm.refresh_field("case_reason");
 			frappe.call({
-				method: "ivm.api.get_issue_type_record",
+				method: "ivm.it.utils.get_issue_type_record",
 				args: {
 					record_name: frm.doc.issue_type,
 				},
@@ -41,7 +41,7 @@ frappe.ui.form.on("Issue", {
 	connectivity_type: function (frm) {
 		if (frm.doc.connectivity_type) {
 			frappe.call({
-				method: "ivm.api.get_connectivity_type_record",
+				method: "ivm.deployments.doctype.connectivity_type.connectivity_type.get_connectivity_type_record",
 				args: {
 					record_name: frm.doc.connectivity_type,
 				},
@@ -59,7 +59,7 @@ frappe.ui.form.on("Issue", {
 	case_reason: function (frm) {
 		frappe
 			.call({
-				method: "ivm.api.get_case_sub_reason_options",
+				method: "ivm.it.doctype.case_reason.case_reason.get_case_sub_reason_options",
 				args: { case_reason: frm.doc.case_reason },
 			})
 			.done((r) => {
@@ -73,7 +73,7 @@ frappe.ui.form.on("Issue", {
 		}
 		frm.set_query("contact_name", function () {
 			return {
-				query: "ivm.api.get_contact_name",
+				query: "ivm.utils.get_contact_name",
 				filters: { name: frm.doc.customer },
 			};
 		});

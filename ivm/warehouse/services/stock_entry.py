@@ -2,12 +2,8 @@ import frappe
 
 
 @frappe.whitelist()
-def get_stock_entry_items_from_warehouse_request(warehouse_request):
-	"""
-	Get all items from submitted Stock Entries related to a Warehouse Request.
-
-	Returns: items grouped by item_code and target warehouse.
-	"""
+def get_stock_entry_items_from_warehouse_request(warehouse_request: str) -> list[dict]:
+	"""Items from submitted Material Transfer Stock Entries for a Warehouse Request, summed by (item_code, target warehouse)."""
 	entry_names = frappe.get_all(
 		"Stock Entry",
 		filters={
@@ -26,22 +22,30 @@ def get_stock_entry_items_from_warehouse_request(warehouse_request):
 		fields=["item_code", "t_warehouse", "qty", "uom", "basic_rate"],
 	)
 
+	item_codes = list({row.item_code for row in rows})
+	item_details = {
+		d.name: d
+		for d in frappe.get_all(
+			"Item",
+			filters={"name": ["in", item_codes]},
+			fields=["name", "item_name", "description", "stock_uom"],
+		)
+	}
+
 	items_dict = {}
 	for row in rows:
 		key = (row.item_code, row.t_warehouse)
 		if key in items_dict:
 			items_dict[key]["qty"] += row.qty
 		else:
-			item_name, description, stock_uom = frappe.db.get_value(
-				"Item", row.item_code, ["item_name", "description", "stock_uom"]
-			)
+			item = item_details[row.item_code]
 			items_dict[key] = {
 				"item_code": row.item_code,
-				"item_name": item_name,
-				"description": description or item_name,
+				"item_name": item.item_name,
+				"description": item.description or item.item_name,
 				"qty": row.qty,
 				"uom": row.uom,
-				"stock_uom": stock_uom,
+				"stock_uom": item.stock_uom,
 				"conversion_factor": 1,
 				"warehouse": row.t_warehouse,
 				"rate": row.basic_rate or 0,
@@ -49,22 +53,3 @@ def get_stock_entry_items_from_warehouse_request(warehouse_request):
 			}
 
 	return list(items_dict.values())
-
-
-def _submit_linked_material_issue_stock_entry(warehouse_request):
-	"""
-	Submit the draft Material Issue Stock Entry linked to a Technician Supply
-	request's Pick List, if one exists and is still in draft. No-op if none exists
-	or it's already submitted -- called from WarehouseRequest.on_update() when a
-	Technician Supply request transitions to Closed.
-	"""
-	stock_entry_name = frappe.db.get_value(
-		"Stock Entry",
-		{"custom_warehouse_request": warehouse_request, "docstatus": 0},
-		"name",
-	)
-	if not stock_entry_name:
-		return
-
-	stock_entry = frappe.get_doc("Stock Entry", stock_entry_name)
-	stock_entry.submit()

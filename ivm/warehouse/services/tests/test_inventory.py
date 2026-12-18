@@ -6,11 +6,10 @@ from erpnext.stock.doctype.stock_entry.stock_entry_utils import make_stock_entry
 from erpnext.tests.utils import ERPNextTestSuite
 
 from ivm.warehouse.services.inventory import (
-	_get_leaf_warehouses,
-	_get_top_level_warehouse_map,
-	get_available_qty,
+	get_available_qty_by_location,
 	get_item_with_warehouse,
-	search_items_by_name,
+	get_top_level_warehouse_map,
+	search_items_in_stock,
 )
 
 COMPANY = "_Test Company"
@@ -34,53 +33,36 @@ def _seed_stock(item_code, warehouse=LEAF_WH_1, qty=100, rate=10):
 	)
 
 
-class TestGetAvailableQty(ERPNextTestSuite):
-	def test_returns_qty_when_stock_exists(self):
+class TestGetAvailableQtyByLocation(ERPNextTestSuite):
+	def test_empty_list_returns_empty_dict(self):
+		self.assertEqual(get_available_qty_by_location([]), {})
+
+	def test_returns_qty_for_requested_pairs(self):
+		item_a = make_item()
+		item_b = make_item()
+		_seed_stock(item_a.name, warehouse=LEAF_WH_1, qty=30)
+		_seed_stock(item_b.name, warehouse=LEAF_WH_2, qty=50)
+		result = get_available_qty_by_location([(item_a.name, LEAF_WH_1), (item_b.name, LEAF_WH_2)])
+		self.assertEqual(result[(item_a.name, LEAF_WH_1)], 30)
+		self.assertEqual(result[(item_b.name, LEAF_WH_2)], 50)
+
+	def test_missing_pair_absent_from_result(self):
 		item = make_item()
-		_seed_stock(item.name, warehouse=LEAF_WH_1, qty=50)
-		self.assertEqual(get_available_qty(item.name, LEAF_WH_1), 50)
-
-	def test_returns_zero_when_no_bin(self):
-		item = make_item()
-		self.assertEqual(get_available_qty(item.name, LEAF_WH_1), 0)
-
-	def test_returns_zero_for_different_warehouse(self):
-		item = make_item()
-		_seed_stock(item.name, warehouse=LEAF_WH_1, qty=50)
-		self.assertEqual(get_available_qty(item.name, LEAF_WH_2), 0)
-
-
-class TestGetLeafWarehouses(ERPNextTestSuite):
-	def test_leaf_input_returns_itself(self):
-		result = _get_leaf_warehouses(LEAF_WH_1)
-		self.assertEqual(result, [LEAF_WH_1])
-
-	def test_group_returns_all_leaf_children(self):
-		result = _get_leaf_warehouses(GROUP_WAREHOUSE)
-		expected = {
-			"Stores - _TC",
-			"Work In Progress - _TC",
-			"Finished Goods - _TC",
-			"Goods In Transit - _TC",
-		}
-		self.assertEqual(set(result), expected)
-
-	def test_small_group_returns_exact_children(self):
-		result = _get_leaf_warehouses(SMALL_GROUP)
-		self.assertCountEqual(result, [SMALL_GROUP_C1, SMALL_GROUP_C2])
+		result = get_available_qty_by_location([(item.name, LEAF_WH_1)])
+		self.assertNotIn((item.name, LEAF_WH_1), result)
 
 
 class TestGetTopLevelWarehouseMap(ERPNextTestSuite):
 	def test_empty_list_returns_empty_dict(self):
-		self.assertEqual(_get_top_level_warehouse_map([]), {})
+		self.assertEqual(get_top_level_warehouse_map([]), {})
 
 	def test_direct_children_of_root_map_to_themselves(self):
-		result = _get_top_level_warehouse_map(["Stores - _TC", "Finished Goods - _TC"])
+		result = get_top_level_warehouse_map(["Stores - _TC", "Finished Goods - _TC"])
 		self.assertEqual(result["Stores - _TC"], "Stores - _TC")
 		self.assertEqual(result["Finished Goods - _TC"], "Finished Goods - _TC")
 
 	def test_small_group_children_map_to_themselves(self):
-		result = _get_top_level_warehouse_map([SMALL_GROUP_C1])
+		result = get_top_level_warehouse_map([SMALL_GROUP_C1])
 		self.assertEqual(result[SMALL_GROUP_C1], SMALL_GROUP_C1)
 
 
@@ -123,30 +105,80 @@ class TestGetItemWithWarehouse(ERPNextTestSuite):
 		result = get_item_with_warehouse(item.name, parent_warehouse=GROUP_WAREHOUSE)
 		self.assertEqual(result["warehouses"][0]["top_level_warehouse"], "Stores - _TC")
 
+	def test_leaf_scope_returns_only_that_warehouse(self):
+		item = make_item()
+		_seed_stock(item.name, warehouse=LEAF_WH_1, qty=10)
+		_seed_stock(item.name, warehouse=LEAF_WH_2, qty=10)
+		result = get_item_with_warehouse(item.name, parent_warehouse=LEAF_WH_1)
+		warehouse_names = [w["warehouse"] for w in result["warehouses"]]
+		self.assertEqual(warehouse_names, [LEAF_WH_1])
 
-class TestSearchItemsByName(ERPNextTestSuite):
-	def test_short_text_returns_empty(self):
-		self.assertEqual(search_items_by_name("A", parent_warehouse=GROUP_WAREHOUSE), [])
+	def test_group_scope_excludes_warehouses_outside_subtree(self):
+		item = make_item()
+		_seed_stock(item.name, warehouse=SMALL_GROUP_C1, qty=10)
+		_seed_stock(item.name, warehouse=LEAF_WH_1, qty=10)
+		result = get_item_with_warehouse(item.name, parent_warehouse=SMALL_GROUP)
+		warehouse_names = [w["warehouse"] for w in result["warehouses"]]
+		self.assertEqual(warehouse_names, [SMALL_GROUP_C1])
 
-	def test_empty_text_returns_empty(self):
-		self.assertEqual(search_items_by_name("", parent_warehouse=GROUP_WAREHOUSE), [])
+	def test_unknown_scope_returns_empty(self):
+		item = make_item()
+		_seed_stock(item.name, warehouse=LEAF_WH_1, qty=10)
+		result = get_item_with_warehouse(item.name, parent_warehouse="NO-SUCH-WAREHOUSE")
+		self.assertEqual(result["warehouses"], [])
+
+
+class TestSearchItemsInStock(ERPNextTestSuite):
+	def _codes(self, results):
+		return [row["item_code"] for row in results]
+
+	def test_short_filters_return_empty(self):
+		self.assertEqual(
+			search_items_in_stock(item_name="A", item_code="B", parent_warehouse=GROUP_WAREHOUSE), []
+		)
+
+	def test_no_filters_return_empty(self):
+		self.assertEqual(search_items_in_stock(parent_warehouse=GROUP_WAREHOUSE), [])
 
 	def test_finds_item_by_partial_name(self):
 		item = make_item(properties={"item_name": "Hydraulic Pump XYZ123"})
 		_seed_stock(item.name, warehouse=LEAF_WH_1, qty=25)
-		results = search_items_by_name("Hydraulic", parent_warehouse=GROUP_WAREHOUSE)
-		codes = [r["item_code"] for r in results]
-		self.assertIn(item.name, codes)
+		results = search_items_in_stock(item_name="Hydraulic", parent_warehouse=GROUP_WAREHOUSE)
+		self.assertIn(item.name, self._codes(results))
+
+	def test_finds_item_by_partial_code(self):
+		code = f"PICKCODE-{frappe.generate_hash(length=6)}"
+		make_item(code)
+		_seed_stock(code, warehouse=LEAF_WH_1, qty=5)
+		results = search_items_in_stock(item_code=code[:12], parent_warehouse=GROUP_WAREHOUSE)
+		self.assertIn(code, self._codes(results))
+
+	def test_combined_filters_must_all_match(self):
+		code = f"PICKAND-{frappe.generate_hash(length=6)}"
+		make_item(code, properties={"item_name": "Gasket Ring"})
+		_seed_stock(code, warehouse=LEAF_WH_1, qty=5)
+		matching = search_items_in_stock(item_code=code, item_name="Gasket", parent_warehouse=GROUP_WAREHOUSE)
+		self.assertIn(code, self._codes(matching))
+		self.assertEqual(
+			search_items_in_stock(item_code=code, item_name="ZZZNOMATCH", parent_warehouse=GROUP_WAREHOUSE),
+			[],
+		)
 
 	def test_no_match_returns_empty(self):
 		item = make_item()
 		_seed_stock(item.name, warehouse=LEAF_WH_1, qty=10)
-		results = search_items_by_name("ZZZNONEXISTENT99", parent_warehouse=GROUP_WAREHOUSE)
+		results = search_items_in_stock(item_name="ZZZNONEXISTENT99", parent_warehouse=GROUP_WAREHOUSE)
 		self.assertEqual(results, [])
 
 	def test_limit_restricts_result_count(self):
 		items = [make_item(properties={"item_name": f"LimitTestPart {i}"}) for i in range(3)]
-		for it in items:
-			_seed_stock(it.name, warehouse=LEAF_WH_1, qty=10)
-		results = search_items_by_name("LimitTestPart", parent_warehouse=GROUP_WAREHOUSE, limit=1)
+		for item in items:
+			_seed_stock(item.name, warehouse=LEAF_WH_1, qty=10)
+		results = search_items_in_stock(item_name="LimitTestPart", parent_warehouse=GROUP_WAREHOUSE, limit=1)
 		self.assertEqual(len(results), 1)
+
+	def test_scope_excludes_stock_outside_subtree(self):
+		item = make_item(properties={"item_name": "ScopeProbe Gadget"})
+		_seed_stock(item.name, warehouse=LEAF_WH_1, qty=10)
+		results = search_items_in_stock(item_name="ScopeProbe", parent_warehouse=SMALL_GROUP)
+		self.assertEqual(results, [])
