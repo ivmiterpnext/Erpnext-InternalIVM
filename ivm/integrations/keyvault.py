@@ -3,7 +3,7 @@
 import os
 
 import frappe
-from azure.identity import DefaultAzureCredential
+from azure.identity import EnvironmentCredential
 from azure.keyvault.secrets import SecretClient
 
 
@@ -16,7 +16,7 @@ def get_secret_client():
 	if not vault_url:
 		frappe.throw("azure_keyvault_url is not set in site config or environment variables.")
 
-	return SecretClient(vault_url=vault_url, credential=DefaultAzureCredential())
+	return SecretClient(vault_url=vault_url, credential=EnvironmentCredential())
 
 
 def get_secret(name):
