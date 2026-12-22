@@ -15,6 +15,7 @@ def get_deployment_locations(deal_name):
 			"number_of_secondary_lockers",
 			"number_of_vaults",
 			"number_of_kiosks",
+			"number_of_towers",
 		],
 		order_by="creation asc",
 	)

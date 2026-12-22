@@ -1,0 +1,204 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "creation": "2026-12-21 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "general_section",
+  "machine_name",
+  "icorp_client_id",
+  "serial_validation",
+  "home_screen_logo",
+  "column_break_twr1",
+  "printer",
+  "connectivity_type",
+  "card_reader_type",
+  "barcode_reader",
+  "bins_section",
+  "bins_data",
+  "specifications_section",
+  "power_connections",
+  "lan_ports",
+  "bin_door_type",
+  "column_break_twr2",
+  "casters",
+  "plug_type",
+  "interior_lighting",
+  "label_color",
+  "offline_sales",
+  "hidden_fields_section",
+   "machine_type_id",
+   "outer_pair_merged",
+   "inner_pair_merged"
+  ],
+ "fields": [
+  {
+   "fieldname": "general_section",
+   "fieldtype": "Section Break",
+   "label": "SmartTower Details"
+  },
+  {
+   "fieldname": "machine_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Machine Name",
+   "reqd": 1
+  },
+  {
+   "fieldname": "icorp_client_id",
+   "fieldtype": "Link",
+   "label": "iCorp Client ID",
+   "options": "iCorp Client Link"
+  },
+  {
+   "fieldname": "serial_validation",
+   "fieldtype": "Select",
+   "label": "Serial Validation",
+   "options": "\nYes\nNo"
+  },
+  {
+   "fieldname": "home_screen_logo",
+   "fieldtype": "Select",
+   "label": "Home Screen Logo",
+   "options": "\nIVM Logo\nClient Logo"
+  },
+  {
+   "fieldname": "column_break_twr1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "printer",
+   "fieldtype": "Select",
+   "label": "Printer",
+   "options": "\nPrinter 1\nPrinter 2\nPrinter 3"
+  },
+  {
+   "fieldname": "connectivity_type",
+   "fieldtype": "Link",
+   "label": "Connectivity Type",
+   "options": "Connectivity Type"
+  },
+  {
+   "fieldname": "card_reader_type",
+   "fieldtype": "Link",
+   "label": "Card Reader Type",
+   "options": "Card Reader Type"
+  },
+  {
+   "fieldname": "barcode_reader",
+   "fieldtype": "Select",
+   "label": "Barcode Reader",
+   "options": "\nYes\nNo"
+  },
+  {
+   "fieldname": "bins_section",
+   "fieldtype": "Section Break",
+   "label": "Bins"
+  },
+  {
+   "fieldname": "bins_data",
+   "fieldtype": "JSON",
+   "label": "Bins"
+  },
+  {
+   "fieldname": "specifications_section",
+   "fieldtype": "Section Break",
+   "label": "Specifications"
+  },
+  {
+   "fieldname": "power_connections",
+   "fieldtype": "Select",
+   "label": "Power Connections in Bins",
+   "options": "\nNone\nUSB\n110V\n220V"
+  },
+  {
+   "fieldname": "lan_ports",
+   "fieldtype": "Select",
+   "label": "LAN Ports in Bins",
+   "options": "\nYes\nNo"
+  },
+  {
+   "fieldname": "bin_door_type",
+   "fieldtype": "Select",
+   "label": "Bin Door Type",
+   "options": "\nSolid\nGlass"
+  },
+  {
+   "fieldname": "column_break_twr2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "casters",
+   "fieldtype": "Select",
+   "label": "Casters",
+   "options": "\nYes\nNo"
+  },
+  {
+   "fieldname": "plug_type",
+   "fieldtype": "Data",
+   "label": "Plug Type"
+  },
+  {
+   "fieldname": "interior_lighting",
+   "fieldtype": "Select",
+   "label": "Interior Lighting",
+   "options": "\nYes\nNo"
+  },
+  {
+   "fieldname": "label_color",
+   "fieldtype": "Data",
+   "label": "Label Color"
+  },
+  {
+   "fieldname": "offline_sales",
+   "fieldtype": "Select",
+   "label": "Offline Sales",
+   "options": "\nAll\nStored\nDisabled"
+  },
+  {
+   "fieldname": "hidden_fields_section",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Hidden Fields"
+  },
+   {
+    "fieldname": "machine_type_id",
+    "fieldtype": "Int",
+    "hidden": 1,
+    "label": "Machine Type Id"
+   },
+   {
+    "default": "0",
+    "fieldname": "outer_pair_merged",
+    "fieldtype": "Check",
+    "hidden": 1,
+    "label": "Outer Pair Merged"
+   },
+   {
+    "default": "0",
+    "fieldname": "inner_pair_merged",
+    "fieldtype": "Check",
+    "hidden": 1,
+    "label": "Inner Pair Merged"
+   }
+  ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-21 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Deployments",
+ "name": "Deployment SmartTower Details",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

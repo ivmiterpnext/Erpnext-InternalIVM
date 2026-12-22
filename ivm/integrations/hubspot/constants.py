@@ -248,6 +248,7 @@ SITE_COUNT_FIELD_MAP: dict[str, str] = {
 	"smartsync_count": "smartsync_details",
 	"smartvault_count": "smartvault_details",
 	"smartcenter_count": "smartcenter_details",
+	"smarttower_count": "smarttower_details",
 }
 
 # Shared fields common to most machine types

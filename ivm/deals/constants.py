@@ -11,6 +11,7 @@ TABLE_TO_QUANTITY: dict[str, str] = {
 	"smartsync_details": "number_of_secondary_lockers",
 	"smartcenter_details": "number_of_kiosks",
 	"smartvault_details": "number_of_vaults",
+	"smarttower_details": "number_of_towers",
 }
 
 # Maps each child table fieldname to its DocType name.
@@ -20,6 +21,7 @@ TABLE_TO_DOCTYPE: dict[str, str] = {
 	"smartsync_details": "Deployment SmartSync Details",
 	"smartvault_details": "Deployment SmartVault Details",
 	"smartcenter_details": "Deployment SmartCenter Details",
+	"smarttower_details": "Deployment SmartTower Details",
 }
 
 # Human-readable labels for error messages, keyed by child table fieldname.
@@ -29,6 +31,7 @@ TABLE_LABELS: dict[str, str] = {
 	"smartsync_details": "SmartSync",
 	"smartcenter_details": "SmartCenter",
 	"smartvault_details": "SmartVault",
+	"smarttower_details": "SmartTower",
 }
 
 # Convenience list of all machine child table fieldnames.

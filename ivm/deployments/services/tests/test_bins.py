@@ -7,6 +7,7 @@ import frappe
 from erpnext.tests.utils import ERPNextTestSuite
 
 from ivm.deployments.services.bins import (
+	_tower_is_double_wide_column,
 	apply_implied_flags,
 	column_fill_issue,
 	get_column_profile,
@@ -14,6 +15,7 @@ from ivm.deployments.services.bins import (
 	implied_smartscreen,
 	parse_bins,
 	placement_warnings,
+	profile_for_equipment,
 	storage_bins_missing_numbers,
 	total_height,
 	validate_column_bins,
@@ -22,6 +24,7 @@ from ivm.deployments.services.bins import (
 LOCKER = "Deployment SmartLocker Details"
 SYNC = "Deployment SmartSync Details"
 VAULT = "Deployment SmartVault Details"
+TOWER = "Deployment SmartTower Details"
 NON_COLUMN = "Deployment SmartStation Details"
 
 BIN_SIZES = ("4", "8", "12", "16", "20", "24")
@@ -50,12 +53,21 @@ def _ensure_bin_sizes(*sizes):
 
 
 def _row(
-	doctype, bins=None, bins_data=None, smartscreen=0, is_3d=0, idx=1, machine_name="Column 1", column_count=1
+	doctype,
+	bins=None,
+	bins_data=None,
+	smartscreen=0,
+	is_3d=0,
+	idx=1,
+	machine_name="Column 1",
+	column_count=1,
+	**extra,
 ):
 	"""Build a frappe._dict standing in for a column child row: attribute access plus .get().
 
 	Pass either ``bins`` (a list of bin dicts, JSON-encoded here) or a raw
-	``bins_data`` string directly (e.g. to test malformed JSON).
+	``bins_data`` string directly (e.g. to test malformed JSON). ``extra``
+	carries doctype-specific fields such as SmartTower's pair-merge flags.
 	"""
 	if bins_data is None:
 		bins_data = json.dumps(bins) if bins is not None else None
@@ -67,6 +79,7 @@ def _row(
 		machine_name=machine_name,
 		column_count=column_count,
 		**{"3d_printed": is_3d},
+		**extra,
 	)
 
 
@@ -98,6 +111,7 @@ class TestBins(ERPNextTestSuite):
 		((SYNC, 0, 0, 0), ("SmartSync", False, False, 1, 68, 68, None, None)),  # clamps to min 1
 		((SYNC, 0, 0, "abc"), ("SmartSync", False, False, 1, 68, 68, None, None)),  # junk falls back to 1
 		((VAULT, 0, 1, 1), ("SmartVault", False, True, 5, 48, 240, None, None)),  # is_3d forced off
+		((TOWER, 0, 0, 1), ("SmartTower", True, True, 4, 64, 512, None, None)),  # per side; 2 sides x 4 x 64
 		((NON_COLUMN, 0, 0, 1), None),
 	]
 
@@ -451,6 +465,9 @@ class TestImpliedSmartscreen(ERPNextTestSuite):
 		self.assertFalse(implied_smartscreen("SmartLocker", is_3d=0))
 		self.assertFalse(implied_smartscreen("SmartSync", is_3d=0))
 
+	def test_smarttower_always_true(self):
+		self.assertTrue(implied_smartscreen("SmartTower", is_3d=0))
+
 
 class _MutableRow(frappe._dict):
 	"""frappe._dict plus a Document-row-like .set(), for testing functions
@@ -493,3 +510,99 @@ class TestApplyImpliedFlags(ERPNextTestSuite):
 		row = _mutable_row(NON_COLUMN, bins=[], smartscreen=0, is_3d=1)
 		apply_implied_flags(row)
 		self.assertEqual(row.smartscreen, 0)
+
+	def test_smarttower_row_has_no_smartscreen_field_to_set(self):
+		row = _mutable_row(TOWER, bins=[], smartscreen=0, is_3d=0)
+		apply_implied_flags(row)
+		self.assertEqual(row.smartscreen, 0)
+
+
+def _tower_bin(size, side, column=1):
+	return {"bin_size": size, "bin_type": "Storage", "side": side, "column": column}
+
+
+class TestSmartTowerBins(ERPNextTestSuite):
+	"""SmartTower pair-position merge flags: absorbed columns, per-side heights, capacity"""
+
+	def setUp(self):
+		super().setUp()
+		_ensure_bin_sizes(*BIN_SIZES)
+
+	def test_single_wide_layout_passes(self):
+		bins = [_tower_bin(size, side, 1) for side in ("Left", "Right") for size in ("24", "24", "16")]
+		validate_column_bins(_row(TOWER, bins=bins), "Tower")
+
+	def test_tower_unmerged_all_columns_pass(self):
+		bins = [_tower_bin("8", side, col) for side in ("Left", "Right") for col in (1, 2, 3, 4)]
+		validate_column_bins(_row(TOWER, bins=bins), "Tower")
+
+	def test_tower_merged_valid_columns_pass(self):
+		# outer merged: Left 2 and Right 4 are absorbed, so Left 1/3/4 and Right 1/2/3 are addressable
+		bins = [
+			_tower_bin("8", "Left", 1),
+			_tower_bin("8", "Left", 3),
+			_tower_bin("8", "Left", 4),
+			_tower_bin("8", "Right", 1),
+			_tower_bin("8", "Right", 2),
+			_tower_bin("8", "Right", 3),
+		]
+		validate_column_bins(_row(TOWER, bins=bins, outer_pair_merged=1), "Tower")
+
+	def test_tower_outer_merge_absorbed_left_column_raises(self):
+		bins = [_tower_bin("8", "Left", 2)]
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			validate_column_bins(_row(TOWER, bins=bins, outer_pair_merged=1), "Tower")
+		self.assertIn("absorbed", str(ctx.exception))
+
+	def test_tower_inner_merge_absorbed_right_column_raises(self):
+		bins = [_tower_bin("8", "Right", 2)]
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			validate_column_bins(_row(TOWER, bins=bins, inner_pair_merged=1), "Tower")
+		self.assertIn("absorbed", str(ctx.exception))
+
+	def test_tower_column_out_of_range_raises(self):
+		bins = [_tower_bin("8", "Left", 5)]
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			validate_column_bins(_row(TOWER, bins=bins), "Tower")
+		self.assertIn("out of range", str(ctx.exception))
+
+	def test_tower_outer_merge_survivors_pass_without_mirroring_check(self):
+		# Mirroring is no longer validated: one outer flag governs Left 1-2 and Right 3-4 together,
+		# so the surviving addresses (Left 1, Right 3) always pair and a mismatch can't be stored.
+		bins = [_tower_bin("24", "Left", 1), _tower_bin("24", "Right", 3)]
+		validate_column_bins(_row(TOWER, bins=bins, outer_pair_merged=1), "Tower")
+
+	def test_tower_double_wide_address_is_lower_survivor_only(self):
+		self.assertTrue(_tower_is_double_wide_column("Left", 1, outer_pair_merged=True))
+		self.assertFalse(_tower_is_double_wide_column("Left", 2, outer_pair_merged=True))
+		self.assertTrue(_tower_is_double_wide_column("Right", 3, outer_pair_merged=True))
+		self.assertFalse(_tower_is_double_wide_column("Right", 4, outer_pair_merged=True))
+		self.assertTrue(_tower_is_double_wide_column("Left", 3, inner_pair_merged=True))
+		self.assertFalse(_tower_is_double_wide_column("Left", 4, inner_pair_merged=True))
+		self.assertTrue(_tower_is_double_wide_column("Right", 1, inner_pair_merged=True))
+		self.assertFalse(_tower_is_double_wide_column("Right", 2, inner_pair_merged=True))
+		self.assertFalse(_tower_is_double_wide_column("Left", 1))
+
+	def test_tower_capacity_shrinks_with_merged_pairs(self):
+		cases = [
+			({}, 512),
+			({"outer_pair_merged": True}, 384),
+			({"outer_pair_merged": True, "inner_pair_merged": True}, 256),
+		]
+		for flags, expected in cases:
+			with self.subTest(flags=flags):
+				profile = profile_for_equipment("SmartTower", 0, 0, **flags)
+				self.assertEqual(profile["capacity"], expected)
+
+	def test_side_column_height_overflow_raises(self):
+		# Left column 1: 24 + 24 + 24 + 8 = 80 (over 64); Right column 1 is fine
+		bins = [_tower_bin(s, "Left", 1) for s in ("24", "24", "24", "8")] + [_tower_bin("24", "Right", 1)]
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			validate_column_bins(_row(TOWER, bins=bins), "Tower")
+		self.assertIn("Left column 1", str(ctx.exception))
+		self.assertIn("exceeds", str(ctx.exception))
+
+	def test_bin_size_outside_allowed_set_raises(self):
+		with self.assertRaises(frappe.ValidationError) as ctx:
+			validate_column_bins(_row(TOWER, bins=[_tower_bin("99", "Left", 1)]), "Tower")
+		self.assertIn("invalid bin size", str(ctx.exception))

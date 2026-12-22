@@ -9,6 +9,7 @@ const SITE_LIST_FIELDS = [
 	"number_of_secondary_lockers",
 	"number_of_kiosks",
 	"number_of_vaults",
+	"number_of_towers",
 ];
 
 const DEVICE_FIELDS = [
@@ -17,6 +18,7 @@ const DEVICE_FIELDS = [
 	{ field: "number_of_secondary_lockers", label: "SmartSyncs" },
 	{ field: "number_of_vaults", label: "SmartVaults" },
 	{ field: "number_of_kiosks", label: "SmartCenters" },
+	{ field: "number_of_towers", label: "SmartTowers" },
 ];
 
 function renderSitesTab(frm) {
@@ -85,6 +87,7 @@ function renderSitesTable($container, sites, frm) {
           <th class="text-center">SSy</th>
           <th class="text-center">SV</th>
           <th class="text-center">SC</th>
+          <th class="text-center">ST</th>
           <th style="width:60px;"></th>
         </tr>
       </thead>
@@ -104,6 +107,7 @@ function renderSitesTable($container, sites, frm) {
         <td class="text-center">${site.number_of_secondary_lockers || 0}</td>
         <td class="text-center">${site.number_of_vaults || 0}</td>
         <td class="text-center">${site.number_of_kiosks || 0}</td>
+        <td class="text-center">${site.number_of_towers || 0}</td>
         <td class="text-center">
           <button class="btn btn-xs btn-danger btn-delete-site"
                   title="Delete">&times;</button>

@@ -6,6 +6,7 @@ const DL_MACHINE_DETAIL_TABLES = [
 	"smartsync_details",
 	"smartcenter_details",
 	"smartvault_details",
+	"smarttower_details",
 ];
 
 const DL_TABLE_TO_QUANTITY = {
@@ -14,6 +15,7 @@ const DL_TABLE_TO_QUANTITY = {
 	smartsync_details: "number_of_secondary_lockers",
 	smartcenter_details: "number_of_kiosks",
 	smartvault_details: "number_of_vaults",
+	smarttower_details: "number_of_towers",
 };
 
 function updateDLQuantities(frm) {
@@ -38,6 +40,7 @@ const DL_CHILD_DOCTYPE_TO_TABLE = {
 	"Deployment SmartSync Details": "smartsync_details",
 	"Deployment SmartVault Details": "smartvault_details",
 	"Deployment SmartCenter Details": "smartcenter_details",
+	"Deployment SmartTower Details": "smarttower_details",
 };
 
 for (const [dt, table_field] of Object.entries(DL_CHILD_DOCTYPE_TO_TABLE)) {

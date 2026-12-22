@@ -24,7 +24,14 @@ def _make_deal(organization=None, custom_customer=None, contacts=None):
 	).insert(ignore_permissions=True)
 
 
-def _make_location(deal_name, hubspot_site_id=None, wrap_type=None, locale=None, smartstation_details=None):
+def _make_location(
+	deal_name,
+	hubspot_site_id=None,
+	wrap_type=None,
+	locale=None,
+	smartstation_details=None,
+	smarttower_details=None,
+):
 	"""Helper to create a Deployment Location for testing"""
 	doc = frappe.get_doc(
 		{
@@ -35,6 +42,7 @@ def _make_location(deal_name, hubspot_site_id=None, wrap_type=None, locale=None,
 			"wrap_type": wrap_type,
 			"locale": locale,
 			"smartstation_details": smartstation_details or [],
+			"smarttower_details": smarttower_details or [],
 		}
 	)
 	doc.insert(ignore_permissions=True)
@@ -247,6 +255,21 @@ class TestChildTableCopying(ERPNextTestSuite):
 		created = create_projects_from_deal(deal.name)
 		project = frappe.get_doc("Project", created[0])
 		self.assertEqual(len(project.custom_deployment_smartstation_details), 0)
+
+	def test_smarttower_rows_and_count_copied_to_project(self):
+		deal = _make_deal()
+		_make_location(
+			deal.name,
+			smarttower_details=[{"machine_name": "T1"}, {"machine_name": "T2"}],
+		)
+
+		created = create_projects_from_deal(deal.name)
+		project = frappe.get_doc("Project", created[0])
+		self.assertEqual(
+			[row.machine_name for row in project.custom_deployment_smarttower_details],
+			["T1", "T2"],
+		)
+		self.assertEqual(project.get("number_of_towers"), 2)
 
 
 class TestPrimaryContactAndCustomerCopying(ERPNextTestSuite):

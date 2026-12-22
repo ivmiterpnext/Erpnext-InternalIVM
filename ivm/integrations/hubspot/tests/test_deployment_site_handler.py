@@ -487,6 +487,17 @@ class TestApplyPlaceholderMachineCounts(FrappeTestCase):
 			[f"{TABLE_LABELS['smartcenter_details']} 1"],
 		)
 
+	def test_new_location_generates_smarttower_rows(self):
+		"""smarttower_count -> SmartTower placeholder rows numbered from 1"""
+		loc = _FakeLocation()
+
+		_apply_placeholder_machine_counts(loc, {"smarttower_count": "2"})
+
+		self.assertEqual(
+			[r["machine_name"] for r in loc.rows("smarttower_details")],
+			[f"{TABLE_LABELS['smarttower_details']} {i}" for i in (1, 2)],
+		)
+
 	def test_existing_rows_kept_and_only_missing_rows_appended(self):
 		"""2 existing rows + incoming count 4 -> exactly 2 appended, numbered 3 and 4"""
 		loc = _FakeLocation(

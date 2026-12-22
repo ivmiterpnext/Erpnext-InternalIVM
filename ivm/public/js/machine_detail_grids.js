@@ -11,6 +11,7 @@ const EQUIPMENT_DETAIL_CHILD_DOCTYPES = [
 	"Deployment SmartSync Details",
 	"Deployment SmartVault Details",
 	"Deployment SmartCenter Details",
+	"Deployment SmartTower Details",
 ];
 
 const EQUIPMENT_DETAIL_MIN_COLUMN_WIDTH = 20;
@@ -36,6 +37,10 @@ const EQUIPMENT_DETAIL_DEFAULT_COLUMNS = {
 		{ fieldname: "notes", width: 200, sticky: 0 },
 	],
 	"Deployment SmartCenter Details": [
+		{ fieldname: "machine_name", width: 120, sticky: 0 },
+		{ fieldname: "notes", width: 200, sticky: 0 },
+	],
+	"Deployment SmartTower Details": [
 		{ fieldname: "machine_name", width: 120, sticky: 0 },
 		{ fieldname: "notes", width: 200, sticky: 0 },
 	],
@@ -184,7 +189,16 @@ const VAULT_COLUMN_HEIGHT = 48;
 const VAULT_ALLOWED_SIZES = ["4", "8", "12"];
 const SMARTSYNC_MIN_COLUMNS = 1;
 const SMARTSYNC_MAX_COLUMNS = 3;
-const EQUIPMENT_TYPES_WITH_COLUMNS = ["SmartLocker", "SmartSync", "SmartVault"];
+// Mirrors ivm.deployments.services.bins TOWER_* constants — keep in sync.
+const TOWER_SIDES = ["Left", "Right"];
+const TOWER_COLUMNS_PER_SIDE = 4;
+const TOWER_COLUMN_HEIGHT = 64;
+// Per side: [survivor, absorbed]. Mirrors ivm.deployments.services.bins.TOWER_PAIR_COLUMNS.
+const TOWER_PAIR_COLUMNS = {
+	outer: { Left: [1, 2], Right: [3, 4] },
+	inner: { Left: [3, 4], Right: [1, 2] },
+};
+const EQUIPMENT_TYPES_WITH_COLUMNS = ["SmartLocker", "SmartSync", "SmartVault", "SmartTower"];
 
 function toBool(value) {
 	if (typeof value === "string") {
@@ -212,9 +226,75 @@ function toInt(value, fallback) {
 	return isNaN(n) ? fallback : n;
 }
 
-function getColumnProfile(cdt, smartscreen, is3d, columnCount) {
+/** Mirrors ivm.deployments.services.bins._tower_merged_pairs. */
+function towerMergedPairs(outerMerged, innerMerged) {
+	const pairs = [];
+	if (outerMerged) pairs.push("outer");
+	if (innerMerged) pairs.push("inner");
+	return pairs;
+}
+
+/** Mirrors ivm.deployments.services.bins._tower_valid_columns. */
+function towerValidColumns(side, outerMerged, innerMerged) {
+	const valid = new Set([1, 2, 3, 4]);
+	towerMergedPairs(outerMerged, innerMerged).forEach((pair) =>
+		valid.delete(TOWER_PAIR_COLUMNS[pair][side][1])
+	);
+	return valid;
+}
+
+/** Mirrors ivm.deployments.services.bins._tower_is_double_wide_column. */
+function towerIsDoubleWideColumn(side, column, outerMerged, innerMerged) {
+	return towerMergedPairs(outerMerged, innerMerged).some(
+		(pair) => TOWER_PAIR_COLUMNS[pair][side][0] === column
+	);
+}
+
+/** The pair-position ("outer" | "inner") that owns this side's column. Every column belongs to exactly one. */
+function towerPairForColumn(side, column) {
+	return ["outer", "inner"].find((pair) => TOWER_PAIR_COLUMNS[pair][side].includes(column));
+}
+
+/** Mirrors ivm.deployments.services.bins._tower_addressable_columns: [{side, column, bins}] for addressable columns only. */
+function towerAddressableColumns(bins, profile) {
+	const grouped = groupBySideAndColumn(bins, profile.columns);
+	const addressable = [];
+	profile.sides.forEach((side) => {
+		const valid = towerValidColumns(side, profile.outerPairMerged, profile.innerPairMerged);
+		grouped[side].forEach((colBins, i) => {
+			const column = i + 1;
+			if (valid.has(column)) addressable.push({ side, column, bins: colBins });
+		});
+	});
+	return addressable;
+}
+
+function getColumnProfile(cdt, smartscreen, is3d, columnCount, outerPairMerged, innerPairMerged) {
 	const equipmentType = equipmentTypeForDoctype(cdt);
 	if (!equipmentType) return null;
+
+	if (equipmentType === "SmartTower") {
+		const outer = toBool(outerPairMerged);
+		const inner = toBool(innerPairMerged);
+		const addressableColumns = TOWER_SIDES.reduce(
+			(sum, side) => sum + towerValidColumns(side, outer, inner).size,
+			0
+		);
+		return {
+			equipmentType,
+			is3d: true,
+			smartscreen: true,
+			sides: TOWER_SIDES,
+			columns: TOWER_COLUMNS_PER_SIDE,
+			columnHeight: TOWER_COLUMN_HEIGHT,
+			capacity: addressableColumns * TOWER_COLUMN_HEIGHT,
+			allowedSizes: null,
+			panelSize: null,
+			adaMax: null,
+			outerPairMerged: outer,
+			innerPairMerged: inner,
+		};
+	}
 
 	is3d = equipmentType === "SmartVault" ? false : toBool(is3d);
 	smartscreen = toBool(smartscreen);
@@ -249,6 +329,7 @@ function getColumnProfile(cdt, smartscreen, is3d, columnCount) {
 		equipmentType,
 		is3d,
 		smartscreen: effectiveSmartscreen,
+		sides: null,
 		columns,
 		columnHeight,
 		capacity: columns * columnHeight,
@@ -264,6 +345,18 @@ function groupByColumn(bins, columns) {
 	bins.forEach((b) => {
 		const col = toInt(b.column, 1);
 		if (col >= 1 && col <= columns) grouped[col - 1].push(b);
+	});
+	return grouped;
+}
+
+/** Mirrors ivm.deployments.services.bins.group_by_side_and_column. */
+function groupBySideAndColumn(bins, columnsPerSide) {
+	const grouped = {};
+	TOWER_SIDES.forEach((side) => {
+		grouped[side] = groupByColumn(
+			bins.filter((b) => b.side === side),
+			columnsPerSide
+		);
 	});
 	return grouped;
 }
@@ -350,14 +443,49 @@ function readRowBins($container) {
 		}
 		const colVal = parseInt($r.data("column"), 10);
 		entry.column = isNaN(colVal) ? 1 : colVal;
+		const side = $r.data("side");
+		if (side) entry.side = side;
 		bins.push(entry);
 	});
 	return bins;
 }
 
+/** Mirrors ivm.deployments.services.bins._tower_placement_warnings. */
+function towerPlacementWarnings(profile, bins) {
+	const warnings = [];
+	towerAddressableColumns(bins, profile).forEach(({ side, column, bins: colBins }) => {
+		if (!colBins.length) return;
+		const prefix = `${side} column ${column}: `;
+		if (colBins[0].bin_size === "4") {
+			warnings.push(prefix + __('4" bin at top is not recommended.'));
+		}
+		if (colBins.length > 1 && colBins[colBins.length - 1].bin_size === "4") {
+			warnings.push(prefix + __('4" bin at bottom is not recommended.'));
+		}
+		const colTotal = binsTotalHeight(colBins);
+		if (colTotal < profile.columnHeight) {
+			warnings.push(
+				prefix +
+					__('{0}" short of full ({1}"/{2}").', [
+						profile.columnHeight - colTotal,
+						colTotal,
+						profile.columnHeight,
+					])
+			);
+		}
+	});
+	if (bins.some((b) => b.bin_type === "Control Panel")) {
+		warnings.push(__("SmartTower has a Control Panel bin — not expected."));
+	}
+	return warnings;
+}
+
 /** Mirrors ivm.deployments.services.bins.placement_warnings. */
 function binsPlacementWarnings(profile, bins) {
 	if (!profile || !bins.length) return [];
+	if (profile.sides) {
+		return towerPlacementWarnings(profile, bins);
+	}
 
 	const warnings = [];
 	const grouped = groupByColumn(bins, profile.columns);
@@ -447,6 +575,18 @@ function meterText(profile, bins) {
 			label,
 		]);
 	}
+	if (profile.sides) {
+		const addressable = towerAddressableColumns(bins, profile);
+		const sideParts = profile.sides.map(
+			(side) =>
+				`${side}: ` +
+				addressable
+					.filter((c) => c.side === side)
+					.map((c) => `${binsTotalHeight(c.bins)}"`)
+					.join(" / ")
+		);
+		return __('Used {0}" / {1}" · {2}', [total, profile.capacity, sideParts.join(" · ")]);
+	}
 	const grouped = groupByColumn(bins, profile.columns);
 	const parts = grouped.map((colBins, i) => {
 		const colTotal = binsTotalHeight(colBins);
@@ -497,19 +637,44 @@ function getLockerBinTemplates(cdt, smartscreen, is3d, columnCount) {
 	return _lockerTemplateCache[cacheKey];
 }
 
+/** Option value for the toolbar's target picker. Towers encode side too ("Left|2"). */
+function targetValue(side, column) {
+	return side ? `${side}|${column}` : String(column);
+}
+
+/** Current toolbar target as { side, column }; side is null for flat (non-tower) equipment. */
+function getTarget($container) {
+	const [first, second] = String($container.find(".ivm-target-column").val() || "").split("|");
+	if (second === undefined) return { side: null, column: toInt(first, 1) };
+	return { side: first, column: toInt(second, 1) };
+}
+
+function isInTarget(side, column, target) {
+	return column === target.column && (!target.side || side === target.side);
+}
+
 function filterTableByColumn($container) {
-	const targetCol = parseInt($container.find(".ivm-target-column").val(), 10) || 1;
+	const target = getTarget($container);
 	$container.find(".ivm-bin-row").each(function () {
-		const col = parseInt($(this).data("column"), 10) || 1;
-		$(this).toggle(col === targetCol);
+		const col = toInt($(this).data("column"), 1);
+		$(this).toggle(isInTarget($(this).data("side") || null, col, target));
 	});
 }
 
 function targetColumnTotal($container, profile) {
-	const targetCol = parseInt($container.find(".ivm-target-column").val(), 10) || 1;
-	return binsTotalHeight(
-		groupByColumn(readRowBins($container), profile.columns)[targetCol - 1] || []
+	const target = getTarget($container);
+	const targetBins = readRowBins($container).filter((b) =>
+		isInTarget(b.side, toInt(b.column, 1), target)
 	);
+	return binsTotalHeight(targetBins);
+}
+
+/** Labels the tower toolbar's merge button for the targeted column's pair-position. */
+function updatePairMergeButton($container, profile) {
+	const target = getTarget($container);
+	const pair = towerPairForColumn(target.side, target.column);
+	const merged = pair === "outer" ? profile.outerPairMerged : profile.innerPairMerged;
+	$container.find(".ivm-pair-merge").text(merged ? __("Double-Wide") : __("Single-Wide"));
 }
 
 // Disables "+ Add Row" once the currently targeted column is already over its height
@@ -577,15 +742,15 @@ function addBinRow($container, binSizeOptions, profile, bin, options, onRowChang
 	setNumberState($row, type === "Storage");
 	setSizeStateForType($row, type, profile);
 
-	// Column is tracked as hidden row state (no visible control — the diagram
-	// already shows which column a bin is in; the toolbar's target-column selector is
-	// what decides where NEW rows land).
-	const defaultCol = bin.column
-		? bin.column
-		: isNew
-		? parseInt($container.find(".ivm-target-column").val(), 10) || 1
-		: 1;
+	// Column (and side, for towers) is tracked as hidden row state (no visible control — the diagram
+	// already shows which slot a bin is in; the toolbar's target picker is what decides where NEW
+	// rows land).
+	const target = getTarget($container);
+	const defaultCol = bin.column ? bin.column : isNew ? target.column : 1;
 	$row.data("column", defaultCol);
+	if (profile.sides) {
+		$row.data("side", bin.side || (isNew ? target.side : profile.sides[0]));
+	}
 
 	$row.find(".ivm-bin-type").on("change", function () {
 		const newType = $(this).val();
@@ -608,11 +773,12 @@ function addBinRow($container, binSizeOptions, profile, bin, options, onRowChang
 // since the grid row's arm/disarm state changes after this is first wired up.
 function drawDiagramPreview($container, profile, bins, getArmedDeleteColumn = () => null) {
 	const $diagramBox = $container.find(".ivm-column-diagram-preview");
-	const selectedColumn = parseInt($container.find(".ivm-target-column").val(), 10) || 1;
+	const target = getTarget($container);
 	$diagramBox.html(
 		renderColumnSvg(profile, bins, {
 			containerWidth: $diagramBox.width(),
-			selectedColumn,
+			selectedColumn: target.column,
+			selectedSide: target.side,
 			armedDeleteColumn: getArmedDeleteColumn(),
 		})
 	);
@@ -629,13 +795,15 @@ function updateSizeOptionAvailability($container, profile) {
 	// Each row carries its own column, so check against that row's OWN column total
 	// rather than always column 1.
 	const bins = readRowBins($container);
-	const grouped = groupByColumn(bins, profile.columns);
-	const columnTotals = grouped.map((colBins) => binsTotalHeight(colBins));
 	const $rows = $container.find(".ivm-bin-row");
-	$rows.each(function (index) {
-		const rowColVal = parseInt($(this).data("column"), 10);
-		const rowCol = isNaN(rowColVal) ? 1 : rowColVal;
-		const colTotal = columnTotals[rowCol - 1] || 0;
+	$rows.each(function () {
+		const rowCol = toInt($(this).data("column"), 1);
+		const rowSide = $(this).data("side") || null;
+		const colTotal = binsTotalHeight(
+			bins.filter((b) =>
+				isInTarget(b.side, toInt(b.column, 1), { side: rowSide, column: rowCol })
+			)
+		);
 		const $select = $(this).find(".ivm-bin-size");
 		const current = parseInt($select.val(), 10) || 0;
 		$select.find("option").each(function () {
@@ -707,12 +875,14 @@ function saveBinsFromContainer(
 }
 
 /**
- * Inject the bins editor UI into a SmartLocker, SmartSync, or SmartVault child table row.
+ * Inject the bins editor UI into a SmartLocker, SmartSync, SmartVault, or SmartTower child table row.
  */
 async function injectBinsEditor(frm, cdt, cdn) {
 	const $wrapper = cur_frm?.cur_grid?.grid_form?.wrapper;
 	if (!$wrapper) return;
 	const $old = $wrapper.find(".ivm-bins-injected");
+	// Re-renders are triggered by target-affecting changes (merge/column count), so keep the user's target if it still exists.
+	const previousTarget = $old.find(".ivm-target-column").val();
 	if ($old.length && $old[0]._ivmResizeObserver) $old[0]._ivmResizeObserver.disconnect();
 	$old.remove();
 
@@ -724,7 +894,14 @@ async function injectBinsEditor(frm, cdt, cdn) {
 	const row = frappe.get_doc(cdt, cdn);
 	const existing = parseBinsJson(row.bins_data);
 
-	const profile = getColumnProfile(cdt, row.smartscreen, row["3d_printed"], row.column_count);
+	const profile = getColumnProfile(
+		cdt,
+		row.smartscreen,
+		row["3d_printed"],
+		row.column_count,
+		row.outer_pair_merged,
+		row.inner_pair_merged
+	);
 
 	const binSizeOptions = await getBinSizeOptions();
 
@@ -736,6 +913,11 @@ async function injectBinsEditor(frm, cdt, cdn) {
 		)}</button>
 		<span class="mx-2">|</span>
 		<select class="form-control form-control-sm ivm-target-column" style="width:auto; min-width: 85px; display:none; padding: 5px 10px; font-size: 13px;"></select>
+		${
+			profile && profile.sides
+				? `<button class="btn btn-xs btn-secondary ivm-pair-merge" style="white-space:nowrap;"></button>`
+				: ""
+		}
 		<span class="mx-2">|</span>
 		<input type="number" min="1" class="form-control form-control-sm ivm-quickadd-n" style="width:60px;" value="1" />
 		<span>x</span>
@@ -799,13 +981,26 @@ async function injectBinsEditor(frm, cdt, cdn) {
 			$container.find(".ivm-quickadd-size").append(`<option>${size}</option>`);
 		});
 		const $targetCol = $container.find(".ivm-target-column");
-		for (let c = 1; c <= profile.columns; c++) {
-			$targetCol.append(`<option value="${c}">${__("Column {0}", [c])}</option>`);
+		const targetSides = profile.sides || [null];
+		targetSides.forEach((side) => {
+			const validColumns = side
+				? towerValidColumns(side, profile.outerPairMerged, profile.innerPairMerged)
+				: null;
+			for (let c = 1; c <= profile.columns; c++) {
+				if (validColumns && !validColumns.has(c)) continue;
+				const label = side ? `${side} · ${__("Column {0}", [c])}` : __("Column {0}", [c]);
+				$targetCol.append(`<option value="${targetValue(side, c)}">${label}</option>`);
+			}
+		});
+		if (previousTarget && $targetCol.find(`option[value="${previousTarget}"]`).length) {
+			$targetCol.val(previousTarget);
 		}
+
 		// Single-column equipment (SmartLocker) still shows the picker, just greyed out,
 		// rather than hiding it entirely — keeps the toolbar layout consistent across
 		// equipment types instead of it appearing/disappearing.
 		$targetCol.prop("disabled", profile.columns === 1).show();
+		updatePairMergeButton($container, profile);
 		const disarmDelete = () => {
 			armedDeleteColumn = null;
 			clearTimeout(armedDeleteTimer);
@@ -816,7 +1011,7 @@ async function injectBinsEditor(frm, cdt, cdn) {
 			disarmDelete();
 			$container
 				.find(".ivm-target-column")
-				.val($(this).attr("data-column"))
+				.val(targetValue($(this).attr("data-side"), $(this).attr("data-column")))
 				.trigger("change");
 		});
 
@@ -905,6 +1100,9 @@ async function injectBinsEditor(frm, cdt, cdn) {
 			if (isNaN(nextNum)) nextNum = 100;
 			templateBins.forEach((tb) => {
 				const bin = { bin_type: tb.bin_type, bin_size: tb.bin_size, column: tb.column };
+				if (profile.sides) {
+					bin.side = tb.side;
+				}
 				if (tb.bin_type === "Storage") {
 					bin.bin_number = String(nextNum);
 					nextNum += 1;
@@ -912,6 +1110,22 @@ async function injectBinsEditor(frm, cdt, cdn) {
 				addRow(bin);
 			});
 			saveBins();
+			// Flags go after saveBins: the flag change re-renders from row.bins_data, which must already
+			// hold the template's bins. Templates without merge flags load as unmerged.
+			if (profile.sides) {
+				frappe.model.set_value(
+					cdt,
+					cdn,
+					"outer_pair_merged",
+					match.outer_pair_merged ? 1 : 0
+				);
+				frappe.model.set_value(
+					cdt,
+					cdn,
+					"inner_pair_merged",
+					match.inner_pair_merged ? 1 : 0
+				);
+			}
 		};
 
 		$container.find(".ivm-load-template").on("click", () => {
@@ -998,12 +1212,44 @@ async function injectBinsEditor(frm, cdt, cdn) {
 		$container.find(".ivm-target-column").on("change", () => {
 			filterTableByColumn($container);
 			updateAddButtonState($container, profile);
+			updatePairMergeButton($container, profile);
 			drawDiagramPreview(
 				$container,
 				profile,
 				readRowBins($container),
 				() => armedDeleteColumn
 			);
+		});
+
+		// Merging is blocked while the absorbed column on either side still holds bins;
+		// splitting is always allowed (the survivor's bins simply become single-wide).
+		$container.find(".ivm-pair-merge").on("click", () => {
+			const target = getTarget($container);
+			const pair = towerPairForColumn(target.side, target.column);
+			const isMerged = pair === "outer" ? profile.outerPairMerged : profile.innerPairMerged;
+			const flagField = `${pair}_pair_merged`;
+			if (isMerged) {
+				frappe.model.set_value(cdt, cdn, flagField, 0);
+				return;
+			}
+			const bins = readRowBins($container);
+			const blockingColumns = TOWER_SIDES.map((side) => ({
+				side,
+				column: TOWER_PAIR_COLUMNS[pair][side][1],
+			}))
+				.filter(({ side, column }) =>
+					bins.some((b) => b.side === side && toInt(b.column, 1) === column)
+				)
+				.map(({ side, column }) => `${side} ${__("Column {0}", [column])}`);
+			if (blockingColumns.length) {
+				frappe.msgprint(
+					__("Can't merge this pair while {0} still has bins. Clear those bins first.", [
+						blockingColumns.join(" and "),
+					])
+				);
+				return;
+			}
+			frappe.model.set_value(cdt, cdn, flagField, 1);
 		});
 
 		saveBins();
@@ -1046,6 +1292,12 @@ frappe.ui.form.on("Deployment SmartSync Details", {
 
 frappe.ui.form.on("Deployment SmartVault Details", {
 	form_render: (frm, cdt, cdn) => injectBinsEditor(frm, cdt, cdn),
+});
+
+frappe.ui.form.on("Deployment SmartTower Details", {
+	form_render: (frm, cdt, cdn) => injectBinsEditor(frm, cdt, cdn),
+	outer_pair_merged: (frm, cdt, cdn) => injectBinsEditor(frm, cdt, cdn),
+	inner_pair_merged: (frm, cdt, cdn) => injectBinsEditor(frm, cdt, cdn),
 });
 
 /**
@@ -1148,7 +1400,9 @@ function renderBinsWithDiagram($container, value, df, doc) {
 		doc.doctype,
 		doc.smartscreen,
 		doc["3d_printed"],
-		doc.column_count
+		doc.column_count,
+		doc.outer_pair_merged,
+		doc.inner_pair_merged
 	);
 	if (!profile) {
 		$container.html(_binsTableHtml(bins));

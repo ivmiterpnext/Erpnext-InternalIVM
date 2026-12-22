@@ -75,5 +75,10 @@ class DeploymentLocation(Document):
 		"""Apply the implied-SmartScreen rule and enforce bin height limits on every
 		SmartLocker/SmartSync/SmartVault row."""
 
-		table_fields = ("smartlocker_details", "smartsync_details", "smartvault_details")
+		table_fields = (
+			"smartlocker_details",
+			"smartsync_details",
+			"smartvault_details",
+			"smarttower_details",
+		)
 		bins.enforce_column_rows(self, {t: TABLE_LABELS[t] for t in table_fields})

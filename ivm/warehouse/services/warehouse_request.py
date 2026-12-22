@@ -41,6 +41,11 @@ _TABLE_CONFIG: dict[str, _TableConfig] = {
 		doctype="Deployment SmartVault Details",
 		extra_fields=[],
 	),
+	"custom_deployment_smarttower_details": _TableConfig(
+		reason="Build Tower",
+		doctype="Deployment SmartTower Details",
+		extra_fields=[],
+	),
 	"custom_deployment_smartcenter_details": _TableConfig(
 		reason="Build Kiosk",
 		doctype="Deployment SmartCenter Details",

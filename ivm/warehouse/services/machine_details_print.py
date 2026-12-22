@@ -166,7 +166,12 @@ def _render_bins_table(bins_json, row):
 		return "<div class='text-muted'>No bins configured</div>"
 
 	profile = bins.get_column_profile(
-		row.doctype, row.smartscreen, row.get("3d_printed"), row.get("column_count")
+		row.doctype,
+		row.smartscreen,
+		row.get("3d_printed"),
+		row.get("column_count"),
+		row.get("outer_pair_merged"),
+		row.get("inner_pair_merged"),
 	)
 	if not profile:
 		return "<div class='text-muted'>No bins configured</div>"
@@ -178,6 +183,9 @@ def _render_bins_table(bins_json, row):
 # output only — no add/delete-column controls, no hover CSS, no hatch pattern (wkhtmltopdf has
 # weak SVG pattern-fill support). Mirrors ivm/public/js/column_diagram.js::renderColumnSvg.
 def _render_column_svg(profile, bin_rows):
+	if profile.get("sides"):
+		return _render_tower_svg(profile, bin_rows)
+
 	scale = 6
 	is_vault = profile["equipment_type"] == "SmartVault"
 	has_ada = profile["ada_max"] is not None
@@ -277,6 +285,127 @@ def _render_column_svg(profile, bin_rows):
 				)
 
 		svg += "</g>"
+
+	svg += "</svg>"
+	return svg
+
+
+class _TowerSlot(NamedTuple):
+	column: int
+	col_bins: list
+	units: int  # 2 for a merged pair's double-wide survivor, else 1
+
+
+def _render_tower_svg(profile, bin_rows):
+	"""Mirrors renderTowerSvg in ivm/public/js/column_diagram.js, keep in sync."""
+	scale = 6
+	gap = 3
+	side_gap = 24
+	label_height = 20
+	column_width = 64  # JS fallback when no container width is known (print has none)
+	sides = profile["sides"]
+	columns_per_side = profile["columns"]
+	column_height = profile["column_height"]
+	outer_merged = profile["outer_pair_merged"]
+	inner_merged = profile["inner_pair_merged"]
+
+	def slot_width(units):
+		return units * column_width + (units - 1) * gap
+
+	grouped = bins.group_by_side_and_column(bin_rows, columns_per_side)
+	slots_by_side = {}
+	for side in sides:
+		valid = bins._tower_valid_columns(side, outer_merged, inner_merged)
+		slots_by_side[side] = [
+			_TowerSlot(
+				column,
+				col_bins,
+				2 if bins._tower_is_double_wide_column(side, column, outer_merged, inner_merged) else 1,
+			)
+			for column, col_bins in enumerate(grouped[side], start=1)
+			if column in valid
+		]
+
+	side_widths = {
+		side: sum(slot_width(slot.units) for slot in slots) + gap * max(0, len(slots) - 1)
+		for side, slots in slots_by_side.items()
+	}
+	total_width = sum(side_widths.values()) + side_gap * (len(sides) - 1)
+	column_height_px = column_height * scale
+
+	all_slots = [slot for side in sides for slot in slots_by_side[side]]
+	max_over_px = max(
+		[0] + [max(0, bins.total_height(slot.col_bins) - column_height) * scale for slot in all_slots]
+	)
+	total_height = label_height + column_height_px + max_over_px + 14 + (12 if max_over_px > 0 else 0)
+
+	svg = f'<svg class="ivm-column-svg" width="{total_width}" height="{total_height}" xmlns="http://www.w3.org/2000/svg">'
+
+	side_x = 0
+	for side in sides:
+		svg += (
+			f'<text x="{side_x + side_widths[side] / 2}" y="12" text-anchor="middle" font-size="12" '
+			f'font-weight="bold" fill="#49545e">{side}</text>'
+		)
+
+		x = side_x
+		for slot in slots_by_side[side]:
+			w = slot_width(slot.units)
+			svg += "<g>"
+			svg += (
+				f'<text x="{x + w / 2}" y="{label_height - 6}" text-anchor="middle" '
+				f'font-size="10" fill="#8d99a6">Col {slot.column}</text>'
+			)
+
+			y = label_height
+			running_total = 0
+			for bin_row in slot.col_bins:
+				size = int(bin_row.get("bin_size") or 0)
+				h = size * scale
+				running_total += size
+				is_over = running_total > column_height
+				fill = "#ffeded" if is_over else "#f4f5f6"
+				stroke = "#d33" if is_over else "#d1d8dd"
+				svg += (
+					f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}" '
+					f'stroke="{stroke}" stroke-width="1" />'
+				)
+				if h >= 14:
+					bin_number = bin_row.get("bin_number")
+					label = f'{bin_number} - {size}"' if bin_number else f'{size}"'
+					svg += (
+						f'<text x="{x + w / 2}" y="{y + h / 2 + 4}" text-anchor="middle" '
+						f'font-size="10" fill="#333">{frappe.utils.escape_html(label)}</text>'
+					)
+				y += h
+
+			free_space = max(0, column_height - running_total)
+			if free_space > 0:
+				free_h = free_space * scale
+				svg += (
+					f'<rect x="{x}" y="{y}" width="{w}" height="{free_h}" fill="#f4f5f6" stroke="#e3e8ea" />'
+				)
+				if free_h >= 14:
+					svg += (
+						f'<text x="{x + w / 2}" y="{y + free_h / 2 + 4}" text-anchor="middle" '
+						f'font-size="10" fill="#8d99a6">{free_space}" free</text>'
+					)
+
+			over_total = running_total - column_height
+			if over_total > 0:
+				svg += (
+					f'<text x="{x + w / 2}" y="{y + 12}" text-anchor="middle" font-size="10" '
+					f'fill="#d33" font-weight="bold">+{over_total}" over</text>'
+				)
+
+			svg += (
+				f'<rect x="{x}" y="{label_height}" width="{w}" height="{column_height_px}" '
+				f'fill="none" stroke="#74808b" stroke-width="1.5" />'
+			)
+			svg += "</g>"
+			x += w + gap
+
+		side_x += side_widths[side] + side_gap
 
 	svg += "</svg>"
 	return svg

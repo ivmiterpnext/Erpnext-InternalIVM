@@ -32,6 +32,14 @@ Height/panel rules:
   SmartScreen control panel is physically separate from the bin stack, so
   it is not counted against capacity and no Control Panel bin_type is
   expected in bins_data.
+- SmartTower: two sides (Left/Right), 4 columns per side, 64" per column,
+  always 3D with SmartScreen on. The Control Panel sits between the sides and
+  is not in bins_data. Each row has two pair-positions, outer (Left 1-2,
+  Right 3-4) and inner (Left 3-4, Right 1-2), each merged or not via
+  ``outer_pair_merged``/``inner_pair_merged``. A merged pair makes the lower
+  column of each side a double-wide address and the higher one invalid. Bins
+  carry only ``side``/``column``. Columns are grouped per side
+  (``group_by_side_and_column``). See ``docs/agent/smarttower-bins.md``.
 """
 
 from __future__ import annotations
@@ -51,8 +59,16 @@ VAULT_ALLOWED_SIZES = {"4", "8", "12"}
 SMARTSYNC_MIN_COLUMNS = 1
 SMARTSYNC_MAX_COLUMNS = 3
 
+TOWER_SIDES = ("Left", "Right")
+TOWER_COLUMNS_PER_SIDE = 4
+TOWER_COLUMN_HEIGHT = 64
+TOWER_PAIR_COLUMNS = {
+	"outer": {"Left": (1, 2), "Right": (3, 4)},
+	"inner": {"Left": (3, 4), "Right": (1, 2)},
+}  # per side: (survivor, absorbed)
+
 # Equipment types that have bin height rules today.
-EQUIPMENT_TYPES_WITH_COLUMNS = ("SmartLocker", "SmartSync", "SmartVault")
+EQUIPMENT_TYPES_WITH_COLUMNS = ("SmartLocker", "SmartSync", "SmartVault", "SmartTower")
 
 
 def _to_bool(value) -> bool:
@@ -85,7 +101,9 @@ def equipment_type_for_doctype(doctype: str) -> str | None:
 	return equipment_type if equipment_type in EQUIPMENT_TYPES_WITH_COLUMNS else None
 
 
-def profile_for_equipment(equipment_type: str, smartscreen, is_3d, column_count=1) -> dict:
+def profile_for_equipment(
+	equipment_type: str, smartscreen, is_3d, column_count=1, outer_pair_merged=False, inner_pair_merged=False
+) -> dict:
 	"""Return the column variant profile for a known equipment type.
 
 	``smartscreen``/``is_3d`` are read as given, but the *effective* SmartScreen
@@ -99,14 +117,29 @@ def profile_for_equipment(equipment_type: str, smartscreen, is_3d, column_count=
 	standard or 3D, SmartScreen on or off.
 
 	``column_count`` only applies to SmartSync (1-3, clamped); ignored for
-	SmartLocker (always 1) and SmartVault (always 5, fixed).
+	SmartLocker (always 1), SmartVault (always 5, fixed) and SmartTower.
+
+	SmartTower is always 3D. ``sides`` is set only for SmartTower, and then
+	``columns`` is the count per side (not total), so per-side callers must
+	use group_by_side_and_column rather than group_by_column. The pair merge
+	flags are read only for SmartTower and forced False elsewhere; ``capacity``
+	counts only addressable (non-absorbed) SmartTower columns.
 	"""
-	is_3d = _to_bool(is_3d) if equipment_type != "SmartVault" else False
+	if equipment_type == "SmartTower":
+		is_3d = True
+	else:
+		is_3d = _to_bool(is_3d) if equipment_type != "SmartVault" else False
 	smartscreen = _to_bool(smartscreen)
 	effective_smartscreen = smartscreen or implied_smartscreen(equipment_type, is_3d)
 	has_panel = equipment_type == "SmartLocker"
+	sides = None
 
-	if equipment_type == "SmartVault":
+	if equipment_type == "SmartTower":
+		sides = TOWER_SIDES
+		columns = TOWER_COLUMNS_PER_SIDE
+		column_height = TOWER_COLUMN_HEIGHT
+		allowed_sizes = None
+	elif equipment_type == "SmartVault":
 		columns = VAULT_COLUMNS
 		column_height = VAULT_COLUMN_HEIGHT
 		allowed_sizes = VAULT_ALLOWED_SIZES
@@ -121,25 +154,56 @@ def profile_for_equipment(equipment_type: str, smartscreen, is_3d, column_count=
 	panel_size = (12 if effective_smartscreen else 8) if has_panel else None
 	ada_max = (24 if (is_3d or not effective_smartscreen) else 20) if has_panel else None
 
+	if equipment_type == "SmartTower":
+		outer_pair_merged = _to_bool(outer_pair_merged)
+		inner_pair_merged = _to_bool(inner_pair_merged)
+	else:
+		outer_pair_merged = inner_pair_merged = False
+
+	if sides:
+		addressable_columns = sum(
+			len(_tower_valid_columns(side, outer_pair_merged, inner_pair_merged)) for side in sides
+		)
+	else:
+		addressable_columns = columns
+
 	return {
 		"equipment_type": equipment_type,
 		"is_3d": is_3d,
 		"smartscreen": effective_smartscreen,
+		"sides": sides,
 		"columns": columns,
 		"column_height": column_height,
-		"capacity": columns * column_height,
+		"capacity": addressable_columns * column_height,
 		"allowed_sizes": allowed_sizes,
 		"panel_size": panel_size,
 		"ada_max": ada_max,
+		"outer_pair_merged": outer_pair_merged,
+		"inner_pair_merged": inner_pair_merged,
 	}
 
 
-def get_column_profile(doctype: str, smartscreen, is_3d, column_count=1) -> dict | None:
+def get_column_profile(
+	doctype: str, smartscreen, is_3d, column_count=1, outer_pair_merged=False, inner_pair_merged=False
+) -> dict | None:
 	"""Return the column variant profile for a machine row's doctype, or None if it isn't one."""
 	equipment_type = equipment_type_for_doctype(doctype)
 	if equipment_type is None:
 		return None
-	return profile_for_equipment(equipment_type, smartscreen, is_3d, column_count)
+	return profile_for_equipment(
+		equipment_type, smartscreen, is_3d, column_count, outer_pair_merged, inner_pair_merged
+	)
+
+
+def _profile_for_row(row) -> dict | None:
+	return get_column_profile(
+		row.doctype,
+		row.get("smartscreen"),
+		row.get("3d_printed"),
+		row.get("column_count"),
+		row.get("outer_pair_merged"),
+		row.get("inner_pair_merged"),
+	)
 
 
 def parse_bins(value) -> list[dict]:
@@ -185,6 +249,18 @@ def group_by_column(bins: list[dict], columns: int) -> list[list[dict]]:
 		if 1 <= col <= columns:
 			grouped[col - 1].append(b)
 	return grouped
+
+
+def group_by_side_and_column(bins: list[dict], columns_per_side: int) -> dict[str, list[list[dict]]]:
+	"""SmartTower grouping: ``{side: group_by_column(side's bins)}`` for each side.
+
+	Groups by raw ``column`` 1..columns_per_side regardless of merge state;
+	callers needing merge-aware addressing use ``_tower_addressable_columns``.
+	"""
+	return {
+		side: group_by_column([b for b in bins if b.get("side") == side], columns_per_side)
+		for side in TOWER_SIDES
+	}
 
 
 @request_cache
@@ -249,16 +325,105 @@ def validate_columns_against_height(bins: list[dict], profile: dict, label: str)
 			)
 
 
+def _is_tower(profile: dict) -> bool:
+	return profile.get("sides") is not None
+
+
+def _tower_merged_pairs(outer_pair_merged, inner_pair_merged) -> tuple[str, ...]:
+	return tuple(
+		name for name, merged in (("outer", outer_pair_merged), ("inner", inner_pair_merged)) if merged
+	)
+
+
+def _tower_valid_columns(side: str, outer_pair_merged=False, inner_pair_merged=False) -> frozenset[int]:
+	"""Column numbers addressable on ``side``; each merged pair absorbs its higher column on that side."""
+	valid = set(range(1, TOWER_COLUMNS_PER_SIDE + 1))
+	for pair_name in _tower_merged_pairs(outer_pair_merged, inner_pair_merged):
+		valid.discard(TOWER_PAIR_COLUMNS[pair_name][side][1])
+	return frozenset(valid)
+
+
+def _tower_is_double_wide_column(
+	side: str, column: int, outer_pair_merged=False, inner_pair_merged=False
+) -> bool:
+	"""True only for the surviving (lower) column of a merged pair on ``side``."""
+	return any(
+		TOWER_PAIR_COLUMNS[pair_name][side][0] == column
+		for pair_name in _tower_merged_pairs(outer_pair_merged, inner_pair_merged)
+	)
+
+
+def _tower_addressable_columns(bins: list[dict], profile: dict):
+	"""Yield (side, column, bins) for each addressable SmartTower column; absorbed columns are skipped."""
+	grouped = group_by_side_and_column(bins, profile["columns"])
+	for side, side_columns in grouped.items():
+		valid = _tower_valid_columns(side, profile["outer_pair_merged"], profile["inner_pair_merged"])
+		for idx, col_bins in enumerate(side_columns, start=1):
+			if idx in valid:
+				yield side, idx, col_bins
+
+
+def _validate_tower_sides(bins: list[dict], label: str) -> None:
+	for b in bins:
+		if b.get("side") not in TOWER_SIDES:
+			frappe.throw(_("{0}: invalid side '{1}'").format(label, b.get("side")))
+
+
+def _validate_tower_column_numbers(bins: list[dict], profile: dict, label: str) -> None:
+	for b in bins:
+		side = b.get("side")
+		raw = b.get("column")
+		if raw in (None, ""):
+			col = 1
+		else:
+			try:
+				col = int(raw)
+			except (TypeError, ValueError):
+				frappe.throw(_("{0}: invalid column '{1}'").format(label, raw))
+		if not 1 <= col <= TOWER_COLUMNS_PER_SIDE:
+			frappe.throw(
+				_("{0}: column {1} is out of range (1-{2})").format(label, col, TOWER_COLUMNS_PER_SIDE)
+			)
+		valid = _tower_valid_columns(side, profile["outer_pair_merged"], profile["inner_pair_merged"])
+		if col not in valid:
+			frappe.throw(
+				_(
+					"{0}: {1} column {2} is unavailable — it is absorbed into a merged double-wide pair"
+				).format(label, side, col)
+			)
+
+
+def _validate_tower_column_heights(bins: list[dict], profile: dict, label: str) -> None:
+	for side, idx, col_bins in _tower_addressable_columns(bins, profile):
+		total = total_height(col_bins)
+		if total > profile["column_height"]:
+			frappe.throw(
+				_('{0}: {1} column {2} bins total {3}" exceeds the {4}" SmartTower column height.').format(
+					label, side, idx, total, profile["column_height"]
+				)
+			)
+
+
+def validate_tower_layout(bins: list[dict], profile: dict, label: str) -> None:
+	"""SmartTower layout rules. Sizes are checked by validate_bin_sizes before this runs."""
+	_validate_tower_sides(bins, label)
+	_validate_tower_column_numbers(bins, profile, label)
+	_validate_tower_column_heights(bins, profile, label)
+
+
 def validate_bins(bins: list[dict], profile: dict, label: str) -> None:
 	"""Run every bin-content check (sizes, column numbers, per-column height) against a profile."""
 	validate_bin_sizes(bins, label, profile["allowed_sizes"])
+	if _is_tower(profile):
+		validate_tower_layout(bins, profile, label)
+		return
 	validate_column_numbers(bins, profile["columns"], label)
 	validate_columns_against_height(bins, profile, label)
 
 
 def validate_column_bins(row, table_label: str) -> None:
 	"""Throw if a column row has invalid bin sizes, bad column numbers, or any column over height."""
-	profile = get_column_profile(row.doctype, row.smartscreen, row.get("3d_printed"), row.get("column_count"))
+	profile = _profile_for_row(row)
 	if profile is None:
 		return
 
@@ -270,13 +435,13 @@ def validate_column_bins(row, table_label: str) -> None:
 
 
 def implied_smartscreen(equipment_type: str, is_3d) -> bool:
-	"""SmartVault and 3D columns always have SmartScreen on. Shared by
+	"""SmartVault, SmartTower and 3D columns always have SmartScreen on. Shared by
 	profile_for_equipment (effective-flag math), apply_implied_flags
 	(child-table column rows), and LockerBinTemplate._auto_set_smartscreen_and_3d
 	(its own standalone doctype, which can't reach apply_implied_flags's
 	doctype-name dispatch) — keep this the single source of truth for the rule.
 	"""
-	return equipment_type == "SmartVault" or bool(is_3d)
+	return equipment_type in ("SmartVault", "SmartTower") or bool(is_3d)
 
 
 def apply_implied_flags(row) -> None:
@@ -288,7 +453,8 @@ def apply_implied_flags(row) -> None:
 	shared rule (also used by LockerBinTemplate).
 	"""
 	equipment_type = equipment_type_for_doctype(row.doctype)
-	if equipment_type is None:
+	# SmartTower's child doctype has no smartscreen field; its always-on flag lives in profile_for_equipment.
+	if equipment_type is None or equipment_type == "SmartTower":
 		return
 	if implied_smartscreen(equipment_type, row.get("3d_printed")) and not row.get("smartscreen"):
 		row.set("smartscreen", 1)
@@ -306,20 +472,53 @@ def enforce_column_rows(doc, table_labels: dict[str, str]) -> None:
 			validate_column_bins(row, label)
 
 
+def _tower_placement_warnings(bins: list[dict], profile: dict) -> list[str]:
+	warnings: list[str] = []
+	for side, idx, col_bins in _tower_addressable_columns(bins, profile):
+		if not col_bins:
+			continue
+		prefix = f"{side} column {idx}: "
+		if col_bins[0].get("bin_size") == "4":
+			warnings.append(f'{prefix}4" bin at top is not recommended.')
+		if len(col_bins) > 1 and col_bins[-1].get("bin_size") == "4":
+			warnings.append(f'{prefix}4" bin at bottom is not recommended.')
+		col_total = total_height(col_bins)
+		if col_total < profile["column_height"]:
+			warnings.append(
+				f'{prefix}{profile["column_height"] - col_total}" short of full'
+				f' ({col_total}"/{profile["column_height"]}").'
+			)
+	if any(b.get("bin_type") == "Control Panel" for b in bins):
+		warnings.append("SmartTower has a Control Panel bin — not expected.")
+	return warnings
+
+
+def _tower_column_fill_issue(bins: list[dict], profile: dict) -> str | None:
+	short = []
+	for side, idx, col_bins in _tower_addressable_columns(bins, profile):
+		height = total_height(col_bins)
+		if height < profile["column_height"]:
+			short.append(f'{side} column {idx}: {height}"/{profile["column_height"]}"')
+	return "; ".join(short) if short else None
+
+
 def placement_warnings(row) -> list[str]:
 	"""Return placement warning strings for a column row (empty if none apply).
 
 	This is the canonical, tested spec. ``binsPlacementWarnings`` in
 	machine_detail_grids.js mirrors it for live in-editor feedback without a
-	server round trip — keep both in sync when changing a rule here.
+	server round trip — 	keep both in sync when changing a rule here.
 	"""
-	profile = get_column_profile(row.doctype, row.smartscreen, row.get("3d_printed"), row.get("column_count"))
+	profile = _profile_for_row(row)
 	if profile is None:
 		return []
 
 	bins = parse_bins(row.bins_data)
 	if not bins:
 		return []
+
+	if _is_tower(profile):
+		return _tower_placement_warnings(bins, profile)
 
 	warnings: list[str] = []
 	grouped = group_by_column(bins, profile["columns"])
@@ -380,13 +579,16 @@ def column_fill_issue(row) -> str | None:
 	normal save validation, since a configuration is allowed to be partially
 	filled while it's still being drafted.
 	"""
-	profile = get_column_profile(row.doctype, row.smartscreen, row.get("3d_printed"), row.get("column_count"))
+	profile = _profile_for_row(row)
 	if profile is None:
 		return None
 
 	bins = parse_bins(row.bins_data)
 	if not bins:
 		return "no bins configured"
+
+	if _is_tower(profile):
+		return _tower_column_fill_issue(bins, profile)
 
 	grouped = group_by_column(bins, profile["columns"])
 	short = []
@@ -434,6 +636,6 @@ def get_locker_bin_templates(doctype: str, smartscreen=0, is_3d=0, column_count=
 	return frappe.get_all(
 		"Locker Bin Template",
 		filters=filters,
-		fields=["name", "bins_data"],
+		fields=["name", "bins_data", "outer_pair_merged", "inner_pair_merged"],
 		order_by="template_name",
 	)

@@ -14,6 +14,8 @@ class LockerBinTemplate(Document):
 	def _auto_set_smartscreen_and_3d(self) -> None:
 		if self.equipment_type == "SmartVault":
 			self.is_3d = 0
+		elif self.equipment_type == "SmartTower":
+			self.is_3d = 1
 		if bins.implied_smartscreen(self.equipment_type, self.is_3d):
 			self.smartscreen = 1
 
@@ -26,5 +28,7 @@ class LockerBinTemplate(Document):
 			self.smartscreen,
 			self.is_3d,
 			self.get("column_count") or 1,
+			self.get("outer_pair_merged"),
+			self.get("inner_pair_merged"),
 		)
 		bins.validate_bins(parsed, profile, self.template_name)

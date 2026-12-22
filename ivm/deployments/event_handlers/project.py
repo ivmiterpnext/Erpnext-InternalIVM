@@ -27,6 +27,7 @@ _DEPLOYMENT_DETAIL_TABLES: list[str] = [
 	"custom_deployment_smartsync_details",
 	"custom_deployment_smartvault_details",
 	"custom_deployment_smartcenter_details",
+	"custom_deployment_smarttower_details",
 ]
 
 
@@ -54,6 +55,7 @@ _COLUMN_TABLE_LABELS: dict[str, str] = {
 	"custom_deployment_smartlocker_details": "SmartLocker",
 	"custom_deployment_smartsync_details": "SmartSync",
 	"custom_deployment_smartvault_details": "SmartVault",
+	"custom_deployment_smarttower_details": "SmartTower",
 }
 
 

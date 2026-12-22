@@ -100,6 +100,12 @@ const EQUIPMENT_DETAIL_TABLES = [
 			return true;
 		},
 	},
+	{
+		table: "custom_deployment_smarttower_details",
+		doctype: "Deployment SmartTower Details",
+		label: "SmartTower",
+		buttonLabel: __("Generate SmartTower Build Requests"),
+	},
 ];
 
 const PROJECT_MACHINE_DETAIL_TABLES = EQUIPMENT_DETAIL_TABLES.map((t) => t.table);
@@ -133,7 +139,7 @@ frappe.ui.form.on("Project", {
 			const grid = frm.fields_dict[table] && frm.fields_dict[table].grid;
 			if (!grid) return;
 			const $btn = grid.add_custom_button(buttonLabel, () => {
-				if (!precheck(frm)) return;
+				if (precheck && !precheck(frm)) return;
 				_generate_build_requests(frm, table, label);
 			});
 			$btn.insertAfter(grid.wrapper.find(".grid-add-row"));

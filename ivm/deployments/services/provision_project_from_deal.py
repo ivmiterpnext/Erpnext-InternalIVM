@@ -42,6 +42,7 @@ LOCATION_TO_PROJECT_FIELDS: dict[str, str] = {
 	"number_of_secondary_lockers": "number_of_secondary_lockers",
 	"number_of_kiosks": "number_of_kiosks",
 	"number_of_vaults": "number_of_vaults",
+	"number_of_towers": "number_of_towers",
 }
 
 LOCATION_TO_PROJECT_CHILD_TABLES: dict[str, str] = {
@@ -50,6 +51,7 @@ LOCATION_TO_PROJECT_CHILD_TABLES: dict[str, str] = {
 	"smartsync_details": "custom_deployment_smartsync_details",
 	"smartvault_details": "custom_deployment_smartvault_details",
 	"smartcenter_details": "custom_deployment_smartcenter_details",
+	"smarttower_details": "custom_deployment_smarttower_details",
 }
 
 

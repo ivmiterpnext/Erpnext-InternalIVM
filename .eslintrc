@@ -142,6 +142,12 @@
 		"targetColumnTotal": true,
 		"filterTableByColumn": true,
 		"updateAddButtonState": true,
-		"drawDiagramPreview": true
+		"drawDiagramPreview": true,
+		"targetValue": true,
+		"getTarget": true,
+		"TOWER_PAIR_COLUMNS": true,
+		"towerValidColumns": true,
+		"towerIsDoubleWideColumn": true,
+		"towerAddressableColumns": true
 	}
 }

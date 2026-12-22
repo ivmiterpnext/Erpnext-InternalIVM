@@ -28,21 +28,23 @@
   "column_break_qty1",
   "number_of_primary_lockers",
   "column_break_qty2",
-  "number_of_secondary_lockers",
+   "number_of_secondary_lockers",
    "column_break_qty3",
    "number_of_vaults",
    "column_break_qty4",
    "number_of_kiosks",
-  "global_device_configuration_section",
+   "number_of_towers",
+   "global_device_configuration_section",
   "wrap_type",
   "column_break_iyhn",
   "per_device_configuration_section",
   "smartstation_details",
   "smartlocker_details",
   "smartsync_details",
-  "smartvault_details",
-  "smartcenter_details"
- ],
+   "smartvault_details",
+   "smartcenter_details",
+   "smarttower_details"
+  ],
  "fields": [
   {
    "fieldname": "general_section",
@@ -202,10 +204,23 @@
    "label": "SmartCenter Details",
    "options": "Deployment SmartCenter Details"
   },
-  {
-   "fieldname": "column_break_iyhn",
-   "fieldtype": "Column Break"
-  },
+   {
+    "fieldname": "smarttower_details",
+    "fieldtype": "Table",
+    "label": "SmartTower Details",
+    "options": "Deployment SmartTower Details"
+   },
+   {
+    "fieldname": "column_break_iyhn",
+    "fieldtype": "Column Break"
+   },
+   {
+    "default": "0",
+    "fieldname": "number_of_towers",
+    "fieldtype": "Int",
+    "label": "SmartTowers",
+    "read_only": 1
+   },
   {
    "fieldname": "devices_tab",
    "fieldtype": "Tab Break",

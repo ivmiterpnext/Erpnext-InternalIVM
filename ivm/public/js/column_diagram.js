@@ -7,7 +7,7 @@
  *
  * @param {object} profile - from getColumnProfile (needs columns, columnHeight, equipmentType, adaMax)
  * @param {object[]} bins - bins array (bin_type, bin_size, bin_number, column)
- * @param {object} [opts] - { selectedColumn: number|null - 1-based column whose outer frame is drawn in blue (e.g. the toolbar's active-column selector), armedDeleteColumn: number|null - 1-based column whose trash icon is mid-confirm (rendered as a filled "OK?" button instead of the normal hover-trash), scale: number px/inch (default 6), containerWidth: number px - measured width of the diagram container; when given, column width is calibrated against the equipment type's MAXIMUM possible column count (see maxColumnsFor), not the row's own column count, so a given equipment type's per-column width stays constant whether 1, 2, 3 (or 5, for vault) of its columns are actually populated. Height is always driven by scale alone, so this never distorts bin proportions. readOnly: boolean - when true, suppresses the add-column button, delete-column trash/confirm icons, and the hover CSS that reveals them, for non-interactive display contexts (e.g. Warehouse Request's embedded read-only view). }
+ * @param {object} [opts] - { selectedColumn: number|null - 1-based column whose outer frame is drawn in blue (e.g. the toolbar's active-column selector; SmartTower also takes selectedSide to pick the side), armedDeleteColumn: number|null - 1-based column whose trash icon is mid-confirm (rendered as a filled "OK?" button instead of the normal hover-trash), scale: number px/inch (default 6), containerWidth: number px - measured width of the diagram container; when given, column width is calibrated against the equipment type's MAXIMUM possible column count (see maxColumnsFor), not the row's own column count, so a given equipment type's per-column width stays constant whether 1, 2, 3 (or 5, for vault) of its columns are actually populated. Height is always driven by scale alone, so this never distorts bin proportions. readOnly: boolean - when true, suppresses the add-column button, delete-column trash/confirm icons, and the hover CSS that reveals them, for non-interactive display contexts (e.g. Warehouse Request's embedded read-only view). }
  * @returns {string} SVG markup
  */
 let _columnSvgSeq = 0;
@@ -30,8 +30,137 @@ function maxColumnsFor(equipmentType) {
 	return SMARTSYNC_MAX_COLUMNS;
 }
 
+/**
+ * SmartTower: two side groups ("Left", "Right"). Only addressable columns are drawn (absorbed
+ * columns of a merged pair are skipped); a merged pair's survivor is drawn double-width
+ * (2 * columnWidth + gap) in its single slot. Merge state comes from the profile, not per bin.
+ */
+function renderTowerSvg(profile, bins, opts) {
+	const scale = opts.scale || 6;
+	const gap = 3;
+	const sideGap = 24;
+	const labelHeight = 20;
+	const hatchId = `ivm-hatch-${++_columnSvgSeq}`;
+
+	const addressable = towerAddressableColumns(bins, profile);
+	const slotsBySide = profile.sides.map((side) =>
+		addressable
+			.filter((c) => c.side === side)
+			.map((c) => ({
+				...c,
+				units: towerIsDoubleWideColumn(
+					side,
+					c.column,
+					profile.outerPairMerged,
+					profile.innerPairMerged
+				)
+					? 2
+					: 1,
+			}))
+	);
+	const allSlots = slotsBySide.flat();
+	const totalUnits = allSlots.reduce((sum, s) => sum + s.units, 0);
+	// Gaps that don't scale with column width: between slots on a side and inside a double-wide.
+	const slotGaps =
+		slotsBySide.reduce((sum, slots) => sum + Math.max(0, slots.length - 1) * gap, 0) +
+		allSlots.reduce((sum, s) => sum + (s.units - 1) * gap, 0);
+	const sideGaps = (profile.sides.length - 1) * sideGap;
+	let columnWidth = 64;
+	if (opts.containerWidth && totalUnits) {
+		columnWidth = Math.max(
+			20,
+			Math.floor((opts.containerWidth - slotGaps - sideGaps) / totalUnits)
+		);
+	}
+	const slotWidth = (units) => units * columnWidth + (units - 1) * gap;
+	const sideWidths = slotsBySide.map((slots) =>
+		slots.reduce((sum, s, i) => sum + slotWidth(s.units) + (i > 0 ? gap : 0), 0)
+	);
+	const totalWidth = sideWidths.reduce((sum, w) => sum + w, 0) + sideGaps;
+	const columnHeightPx = profile.columnHeight * scale;
+
+	const maxOverPx = Math.max(
+		0,
+		...allSlots.map(
+			(slot) => Math.max(0, binsTotalHeight(slot.bins) - profile.columnHeight) * scale
+		)
+	);
+	const totalHeight = labelHeight + columnHeightPx + maxOverPx + 14 + (maxOverPx > 0 ? 12 : 0);
+
+	let svg = `<svg class="ivm-column-svg" width="${totalWidth}" height="${totalHeight}" xmlns="http://www.w3.org/2000/svg">`;
+	svg += `<defs><pattern id="${hatchId}" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><line x1="0" y1="0" x2="0" y2="6" stroke="#e3e8ea" stroke-width="2" /></pattern></defs>`;
+
+	let sideX = 0;
+	profile.sides.forEach((side, sideIndex) => {
+		svg += `<text x="${
+			sideX + sideWidths[sideIndex] / 2
+		}" y="12" text-anchor="middle" font-size="12" font-weight="bold" fill="#49545e">${side}</text>`;
+
+		let x = sideX;
+		slotsBySide[sideIndex].forEach(({ column, bins: colBins, units }) => {
+			const w = slotWidth(units);
+			svg += `<g class="ivm-column-group" data-side="${side}" data-column="${column}">`;
+			svg += `<text x="${x + w / 2}" y="${
+				labelHeight - 6
+			}" text-anchor="middle" font-size="10" fill="#8d99a6">Col ${column}</text>`;
+
+			let y = labelHeight;
+			let runningTotal = 0;
+			colBins.forEach((bin) => {
+				const size = parseInt(bin.bin_size, 10) || 0;
+				const h = size * scale;
+				runningTotal += size;
+				const isOver = runningTotal > profile.columnHeight;
+				const fill = isOver ? "#ffeded" : "#f4f5f6";
+				const stroke = isOver ? "#d33" : "#d1d8dd";
+				svg += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="1" />`;
+				if (h >= 14) {
+					const label = bin.bin_number ? `${bin.bin_number} - ${size}"` : `${size}"`;
+					svg += `<text x="${x + w / 2}" y="${
+						y + h / 2 + 4
+					}" text-anchor="middle" font-size="10" fill="#333" style="pointer-events:none;">${frappe.utils.escape_html(
+						label
+					)}</text>`;
+				}
+				y += h;
+			});
+
+			const freeSpace = Math.max(0, profile.columnHeight - runningTotal);
+			if (freeSpace > 0) {
+				const freeH = freeSpace * scale;
+				svg += `<rect x="${x}" y="${y}" width="${w}" height="${freeH}" fill="url(#${hatchId})" stroke="#e3e8ea" />`;
+				if (freeH >= 14) {
+					svg += `<text x="${x + w / 2}" y="${
+						y + freeH / 2 + 4
+					}" text-anchor="middle" font-size="10" fill="#8d99a6" style="pointer-events:none;">${freeSpace}" free</text>`;
+				}
+			}
+
+			const overTotal = runningTotal - profile.columnHeight;
+			if (overTotal > 0) {
+				svg += `<text x="${x + w / 2}" y="${
+					y + 12
+				}" text-anchor="middle" font-size="10" fill="#d33" font-weight="bold">+${overTotal}" over</text>`;
+			}
+
+			const isActiveSlot = opts.selectedSide === side && opts.selectedColumn === column;
+			const frameStroke = isActiveSlot ? "#2490ef" : "#74808b";
+			const frameStrokeWidth = isActiveSlot ? 2.5 : 1.5;
+			svg += `<rect x="${x}" y="${labelHeight}" width="${w}" height="${columnHeightPx}" fill="none" stroke="${frameStroke}" stroke-width="${frameStrokeWidth}" />`;
+			svg += `</g>`;
+			x += w + gap;
+		});
+
+		sideX += sideWidths[sideIndex] + sideGap;
+	});
+
+	svg += `</svg>`;
+	return svg;
+}
+
 function renderColumnSvg(profile, bins, opts) {
 	opts = opts || {};
+	if (profile.sides) return renderTowerSvg(profile, bins, opts);
 	const scale = opts.scale || 6;
 	const selectedColumn = opts.selectedColumn || null;
 	const armedDeleteColumn = opts.armedDeleteColumn || null;
