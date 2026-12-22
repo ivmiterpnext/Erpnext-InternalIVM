@@ -3,7 +3,7 @@
 import os
 
 import frappe
-from azure.identity import ClientSecretCredential
+from azure.identity import ClientSecretCredential, DefaultAzureCredential
 from azure.keyvault.secrets import SecretClient
 
 
@@ -19,13 +19,17 @@ def get_secret_client():
 	client_id = get_config_value("AZURE_CLIENT_ID")
 	client_secret = get_config_value("AZURE_CLIENT_SECRET")
 	tenant_id = get_config_value("AZURE_TENANT_ID")
-	if not (client_id and client_secret and tenant_id):
-		frappe.throw(
-			"azure_client_id, azure_client_secret, and azure_tenant_id must all be set "
-			"in site config or environment variables."
-		)
 
-	credential = ClientSecretCredential(tenant_id=tenant_id, client_id=client_id, client_secret=client_secret)
+	# Service principal creds (client_id + secret) are for prod/non-interactive use. When
+	# they're not configured (dev boxes), fall back to the operator's own `az login` session
+	# instead of hard-failing -- DefaultAzureCredential tries env vars, managed identity, then
+	# the Azure CLI's cached login, in that order.
+	if client_id and client_secret and tenant_id:
+		credential = ClientSecretCredential(
+			tenant_id=tenant_id, client_id=client_id, client_secret=client_secret
+		)
+	else:
+		credential = DefaultAzureCredential()
 	return SecretClient(vault_url=vault_url, credential=credential)
 
 
