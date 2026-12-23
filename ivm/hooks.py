@@ -223,6 +223,7 @@ fixtures = [
 		"dt": "Dashboard Chart",
 		"filters": [["name", "in", ["Open Vending Management", "Ticket Workload"]]],
 	},
+	{"dt": "Custom HTML Block", "filters": [["name", "in", ["IVM Home Quick Links"]]]},
 	# NOTE: "Workspace Shortcut" is intentionally NOT declared as its own top-level
 	# fixture here. Workspace's own fixture export already embeds its full
 	# "shortcuts" child table via as_dict(), so a separate standalone declaration

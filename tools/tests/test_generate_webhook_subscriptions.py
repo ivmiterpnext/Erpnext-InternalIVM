@@ -166,6 +166,23 @@ class TestGenerateWebhookSubscriptions(unittest.TestCase):
 		# Assert EMAIL still has other propertyChange entries (exclusion didn't wipe the object type)
 		self.assertGreater(len(email_property_changes), 0)
 
+	def test_deployment_site_includes_all_count_properties(self) -> None:
+		"""Every SITE_COUNT_FIELD_MAP property must be subscribed for deployment_sites."""
+		from ivm.integrations.hubspot.constants import DEPLOYMENT_SITE_ASSOCIATION_KEY, SITE_COUNT_FIELD_MAP
+
+		data = generate_subscriptions(active=False, base_url="https://test.local")
+		subscriptions = data["config"]["subscriptions"]["crmObjects"]
+
+		site_property_changes = [
+			entry
+			for entry in subscriptions
+			if entry["objectType"] == DEPLOYMENT_SITE_ASSOCIATION_KEY
+			and entry["subscriptionType"] == "object.propertyChange"
+		]
+		actual_properties = {entry["propertyName"] for entry in site_property_changes}
+
+		self.assertTrue(set(SITE_COUNT_FIELD_MAP.keys()).issubset(actual_properties))
+
 
 if __name__ == "__main__":
 	unittest.main()

@@ -35,6 +35,7 @@ from ivm.integrations.hubspot.constants import (
 	MACHINE_PROPERTIES,
 	MEETING_TYPE_ID,
 	NOTE_TYPE_ID,
+	SITE_COUNT_FIELD_MAP,
 	SITE_FIELD_MAP,
 	SMARTCENTER_ASSOCIATION_KEY,
 	SMARTCENTER_TYPE_ID,
@@ -98,7 +99,7 @@ def _get_properties_for_type(type_id: str) -> list[str]:
 	elif type_id == COMPANY_TYPE_ID:
 		return COMPANY_PROPERTIES
 	elif type_id == DEPLOYMENT_SITE_TYPE_ID:
-		return list(SITE_FIELD_MAP.keys())
+		return list(SITE_FIELD_MAP.keys()) + list(SITE_COUNT_FIELD_MAP.keys())
 	elif type_id in MACHINE_PROPERTIES:
 		return _dedupe_properties(MACHINE_PROPERTIES[type_id])
 	elif type_id in ENGAGEMENT_TYPE_BY_OBJECT_TYPE_ID:

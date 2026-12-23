@@ -1245,8 +1245,13 @@
  },
  {
   "charts": [],
-  "content": "[{\"id\": \"ivmhomehdr\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h4\\\"\\u003e\\u003cb\\u003eWelcome to IVM\\u003c/b\\u003e\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"ivmhomespc\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"ivmhomescdep\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Deployments\", \"col\": 3}}, {\"id\": \"ivmhomescit\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"IT\", \"col\": 3}}, {\"id\": \"ivmhomescwar\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Warehouse\", \"col\": 3}}, {\"id\": \"ivmhomescven\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Vending Management\", \"col\": 3}}]",
-  "custom_blocks": [],
+  "content": "[{\"id\": \"ivmhomehdr\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h4\\\"\\u003e\\u003cb\\u003eWelcome to IVM\\u003c/b\\u003e\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"ivmhomespc\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"ivmhomescdep\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Deployments\", \"col\": 3}}, {\"id\": \"ivmhomescit\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"IT\", \"col\": 3}}, {\"id\": \"ivmhomescwar\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Warehouse\", \"col\": 3}}, {\"id\": \"ivmhomescven\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Vending Management\", \"col\": 3}}, {\"id\": \"ivmhomecbql\", \"type\": \"custom_block\", \"data\": {\"custom_block_name\": \"IVM Home Quick Links\", \"col\": 4}}]",
+  "custom_blocks": [
+   {
+    "custom_block_name": "IVM Home Quick Links",
+    "label": "IVM Home Quick Links"
+   }
+  ],
   "docstatus": 0,
   "doctype": "Workspace",
   "external_link": null,

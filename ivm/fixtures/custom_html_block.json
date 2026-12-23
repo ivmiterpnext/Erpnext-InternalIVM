@@ -1,0 +1,13 @@
+[
+ {
+  "docstatus": 0,
+  "doctype": "Custom HTML Block",
+  "html": "<div class=\"widget links-widget-box\">\n  <div class=\"widget-head\">\n    <div class=\"widget-label\">\n      <div class=\"widget-title\">Quick Links</div>\n    </div>\n  </div>\n  <div class=\"widget-body\">\n    <a href=\"https://example.com\" target=\"_blank\" rel=\"noopener\" class=\"link-item\">\n      <span class=\"link-content\"><span class=\"link-text\">Example Resource</span></span>\n    </a>\n    <a href=\"https://example.org\" target=\"_blank\" rel=\"noopener\" class=\"link-item\">\n      <span class=\"link-content\"><span class=\"link-text\">Placeholder Link</span></span>\n    </a>\n  </div>\n</div>",
+  "modified": "2026-12-23 06:48:47.910295",
+  "name": "IVM Home Quick Links",
+  "private": 0,
+  "roles": [],
+  "script": "",
+  "style": ""
+ }
+]
