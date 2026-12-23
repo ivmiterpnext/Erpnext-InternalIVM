@@ -19,6 +19,8 @@ To pull the latest production (ivmportal.frappe.cloud) backup and restore it to 
 
 ```bash
 ./scripts/restore_from_prod.sh
+./scripts/restore_from_prod.sh --history-days 365   # keep a year of history instead of 90 days
+./scripts/restore_from_prod.sh --full               # skip history pruning entirely
 ```
 
 This script:
@@ -39,6 +41,12 @@ If you've manually downloaded a backup from the Frappe Cloud dashboard (**Settin
 ```
 
 This skips the API fetch and restores from the local file instead.
+
+To re-prune the current dev.local without restoring anything:
+
+```bash
+./scripts/restore_from_prod.sh --prune-only
+```
 
 ### HubSpot Webhook Testing in Dev
 

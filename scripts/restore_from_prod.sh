@@ -6,6 +6,9 @@ set -euo pipefail
 # Usage:
 #   ./scripts/restore_from_prod.sh                    # Automated: fetch latest backup via Frappe Cloud API
 #   ./scripts/restore_from_prod.sh /path/to/backup.sql.gz  # Manual: restore from local backup file
+#   ./scripts/restore_from_prod.sh --history-days 365 ...  # Keep 365 days of Version/Communication/Data Import Log (default 90)
+#   ./scripts/restore_from_prod.sh --full ...         # Skip history pruning entirely
+#   ./scripts/restore_from_prod.sh --prune-only       # Prune the current dev.local in place; no download/restore
 
 # Configuration
 SITE="dev.local"
@@ -36,13 +39,111 @@ else
     exit 1
 fi
 
+usage() {
+    cat >&2 <<'EOF'
+Usage:
+  restore_from_prod.sh [--history-days N | --full] [backup.sql.gz]
+  restore_from_prod.sh --prune-only [--history-days N]
+EOF
+}
+
+HISTORY_DAYS=90
+HISTORY_DAYS_SET=false
+FULL=false
+PRUNE_ONLY=false
+BACKUP_ARG=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --history-days)
+            if [ $# -lt 2 ]; then
+                echo "Error: --history-days requires a value" >&2
+                usage
+                exit 2
+            fi
+            HISTORY_DAYS="$2"
+            HISTORY_DAYS_SET=true
+            shift 2
+            ;;
+        --full)
+            FULL=true
+            shift
+            ;;
+        --prune-only)
+            PRUNE_ONLY=true
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        -*)
+            echo "Error: unknown option: $1" >&2
+            usage
+            exit 2
+            ;;
+        *)
+            if [ -n "$BACKUP_ARG" ]; then
+                echo "Error: only one backup file may be given" >&2
+                usage
+                exit 2
+            fi
+            BACKUP_ARG="$1"
+            shift
+            ;;
+    esac
+done
+
+if [ "$FULL" = true ] && [ "$HISTORY_DAYS_SET" = true ]; then
+    echo "Error: --full cannot be combined with --history-days" >&2
+    usage
+    exit 2
+fi
+if [ "$FULL" = true ] && [ "$PRUNE_ONLY" = true ]; then
+    echo "Error: --full cannot be combined with --prune-only" >&2
+    usage
+    exit 2
+fi
+if [ "$PRUNE_ONLY" = true ] && [ -n "$BACKUP_ARG" ]; then
+    echo "Error: --prune-only does not take a backup file" >&2
+    usage
+    exit 2
+fi
+if ! [[ "$HISTORY_DAYS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: --history-days must be a positive integer (got: $HISTORY_DAYS)" >&2
+    usage
+    exit 2
+fi
+
+if [ "$PRUNE_ONLY" = true ]; then
+    echo "=== Prune-only: trimming $SITE history to the last $HISTORY_DAYS days ==="
+    cd "$BENCH_DIR"
+    if ! "$BENCH_CMD" --site "$SITE" set-config mute_emails 1; then
+        echo "Error: failed to set mute_emails on $SITE"
+        exit 1
+    fi
+    if ! "$BENCH_CMD" --site "$SITE" execute ivm.dev_tools.prune_history.run --kwargs "{'days': $HISTORY_DAYS}"; then
+        echo "Error: history prune failed"
+        exit 1
+    fi
+    if ! "$BENCH_CMD" --site "$SITE" clear-cache; then
+        echo "Error: Failed to clear cache"
+        exit 1
+    fi
+    echo ""
+    echo "=== Prune-only Complete ==="
+    echo "Timestamp: $(date)"
+    echo "Retention: last $HISTORY_DAYS days (Version, Communication, Data Import Log)"
+    exit 0
+fi
+
 # Determine mode: manual (file path given) or automated (fetch from API)
 BACKUP_FILE=""
 MANUAL_MODE=false
 
-if [ $# -gt 0 ]; then
+if [ -n "$BACKUP_ARG" ]; then
     MANUAL_MODE=true
-    BACKUP_FILE="$1"
+    BACKUP_FILE="$BACKUP_ARG"
     if [ ! -f "$BACKUP_FILE" ]; then
         echo "Error: Backup file not found: $BACKUP_FILE"
         exit 1
@@ -232,6 +333,16 @@ fi
 
 if ! "$BENCH_CMD" --site "$SITE" execute "frappe.db.set_value('Email Account', ['Accounts Receivables', 'ICS Support', 'IVM Support', 'Vending Management'], {'enable_outgoing': 0})"; then
     echo "Warning: Failed to disable outgoing mail on dev O365 accounts (non-fatal)"
+fi
+
+if [ "$FULL" = false ]; then
+    echo "Pruning history to the last $HISTORY_DAYS days..."
+    if ! "$BENCH_CMD" --site "$SITE" execute ivm.dev_tools.prune_history.run --kwargs "{'days': $HISTORY_DAYS}"; then
+        echo "Error: history prune failed"
+        exit 1
+    fi
+else
+    echo "Skipping history prune (--full)."
 fi
 
 # Reset admin password
