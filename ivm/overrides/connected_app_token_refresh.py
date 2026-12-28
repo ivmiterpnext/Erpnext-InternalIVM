@@ -22,6 +22,9 @@ forces a locking read that always sees the latest committed data regardless
 of this transaction's snapshot. Also add a retry-on-conflict as a cheap
 backstop.
 
+The app-only (backend app) token path in `get_backend_app_token` gets the same
+locking-read treatment, since it shares the Token Cache row and the same race.
+
 Remove this patch when Frappe core fixes the bug upstream.
 
 NOTE: This class is registered via `override_doctype_class` in hooks.py and
@@ -39,7 +42,8 @@ import frappe
 from frappe.integrations.doctype.connected_app.connected_app import ConnectedApp
 from frappe.integrations.frappe_providers.email_oauth import FRAPPE_CLOUD_RELAY, relay_refresh
 from frappe.utils.synchronization import filelock
-from oauthlib.oauth2 import InvalidGrantError
+from oauthlib.oauth2 import BackendApplicationClient, InvalidGrantError
+from requests_oauthlib import OAuth2Session
 
 
 class CustomConnectedApp(ConnectedApp):
@@ -73,6 +77,33 @@ class CustomConnectedApp(ConnectedApp):
 				return None
 
 		return token_cache
+
+	def get_backend_app_token(self, include_client_id=None):
+		token_cache_name = f"{self.name}-"
+		with filelock(f"token_cache_{token_cache_name}"):
+			if frappe.db.get_value("Token Cache", token_cache_name, "name", for_update=True):
+				token_cache = frappe.get_doc("Token Cache", token_cache_name, for_update=True)
+				if not token_cache.is_expired():
+					return token_cache
+			else:
+				token_cache = frappe.new_doc("Token Cache")
+				token_cache.connected_app = self.name
+
+			token = self._fetch_backend_app_token(include_client_id)
+			token_cache.update_data(token)
+			token_cache.save(ignore_permissions=True)
+			frappe.db.commit()
+
+		return token_cache
+
+	def _fetch_backend_app_token(self, include_client_id):
+		client = BackendApplicationClient(client_id=self.client_id, scope=self.get_scopes())
+		oauth_session = OAuth2Session(client=client)
+		return oauth_session.fetch_token(
+			self.token_uri,
+			client_secret=self.get_password("client_secret"),
+			include_client_id=include_client_id,
+		)
 
 	def _fetch_refreshed_token(self, user):
 		if (self.token_uri or "").startswith(FRAPPE_CLOUD_RELAY):

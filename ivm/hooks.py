@@ -453,6 +453,10 @@ scheduler_events = {
 		"0/15 * * * *": [
 			"ivm.integrations.hubspot.reconciler.reconcile",
 		],
+		# Core `pull` also runs every 10 min; its job_name dedupe makes overlap safe.
+		"*/5 * * * *": [
+			"ivm.it.scheduled_tasks.pull_email_accounts",
+		],
 	},
 }
 
