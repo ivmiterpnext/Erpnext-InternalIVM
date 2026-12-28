@@ -99,3 +99,4 @@ ivm.warehouse.patches.delete_item_scanner_page
 ivm.warehouse.patches.rename_warehouse_workspace_to_warehousing
 ivm.warehouse.patches.create_request_staging_warehouses
 ivm.patches.remove_stale_custom_module_navigation
+ivm.patches.delete_icorp_dev_api_test_scripts
