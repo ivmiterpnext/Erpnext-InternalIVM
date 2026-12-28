@@ -79,11 +79,18 @@ class CustomConnectedApp(ConnectedApp):
 		return token_cache
 
 	def get_backend_app_token(self, include_client_id=None):
+		cached = self.get_token_cache("")
+		if cached and not cached.is_expired():
+			return cached
+
+		# All mailboxes share this one row; holding a FOR UPDATE lock beyond the refresh
+		# serializes every pull job behind it, so commit before returning.
 		token_cache_name = f"{self.name}-"
 		with filelock(f"token_cache_{token_cache_name}"):
 			if frappe.db.get_value("Token Cache", token_cache_name, "name", for_update=True):
 				token_cache = frappe.get_doc("Token Cache", token_cache_name, for_update=True)
 				if not token_cache.is_expired():
+					frappe.db.commit()
 					return token_cache
 			else:
 				token_cache = frappe.new_doc("Token Cache")
