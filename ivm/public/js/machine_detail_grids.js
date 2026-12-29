@@ -671,6 +671,7 @@ function targetColumnTotal($container, profile) {
 
 /** Labels the tower toolbar's merge button for the targeted column's pair-position. */
 function updatePairMergeButton($container, profile) {
+	if (!profile.sides) return;
 	const target = getTarget($container);
 	const pair = towerPairForColumn(target.side, target.column);
 	const merged = pair === "outer" ? profile.outerPairMerged : profile.innerPairMerged;
@@ -1224,6 +1225,7 @@ async function injectBinsEditor(frm, cdt, cdn) {
 		// Merging is blocked while the absorbed column on either side still holds bins;
 		// splitting is always allowed (the survivor's bins simply become single-wide).
 		$container.find(".ivm-pair-merge").on("click", () => {
+			if (!profile.sides) return;
 			const target = getTarget($container);
 			const pair = towerPairForColumn(target.side, target.column);
 			const isMerged = pair === "outer" ? profile.outerPairMerged : profile.innerPairMerged;

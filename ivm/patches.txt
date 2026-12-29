@@ -101,3 +101,4 @@ ivm.warehouse.patches.create_request_staging_warehouses
 ivm.patches.remove_stale_custom_module_navigation
 ivm.patches.delete_icorp_dev_api_test_scripts
 ivm.patches.delete_duplicate_email_scheduler_scripts
+ivm.patches.remove_orphaned_dashboard_chart_links
